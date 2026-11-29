@@ -95,6 +95,7 @@ body.viewing-as .header{box-shadow:inset 0 -3px 0 #e0a526}
 .live.syncing{color:#b26a00}
 .live.fail i{background:var(--danger);animation:none}
 .live.fail{color:var(--danger)}
+.modal-bg.bg-hide{display:none}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
 .user-chip{display:flex;align-items:center;gap:8px;padding:5px 10px;border:1px solid var(--border);border-radius:20px;cursor:pointer;font-size:13px;position:relative;background:#fff;white-space:nowrap}
 .user-chip .role{font-size:10px;text-transform:uppercase;background:var(--green-bg);color:var(--green-dark);padding:1px 6px;border-radius:8px;font-weight:600}
@@ -651,18 +652,32 @@ async function api(action, payload, opt) {
   if (j.state) { S = applyPending(j.state); LAST_REV = S.rev; }
   return action === 'data.load' ? applyPending(j.data) : j.data;
 }
-// 寫入：顯示忙碌、成功後重畫畫面；還有暫存在本機的作業時間時，批次資料的寫入跟它們一起送（可能參照本機新增的紀錄）
+// 背景儲存：不擋畫面，右上角顯示「儲存中…」；在視窗裡按儲存就先把視窗收起來，失敗再叫回來讓使用者修正
+let BG_SAVING = 0;
+function bgSave(btn) {
+  const m = btn && btn.closest && btn.closest('.modal-bg');
+  if (m) m.classList.add('bg-hide');
+  BG_SAVING++; pendStatus();
+  return ok => {
+    BG_SAVING--; pendStatus();
+    // 成功的視窗由呼叫端關掉；沒被關掉（還要使用者再操作）就顯示回來
+    if (m) { if (!ok) m.classList.remove('bg-hide'); else setTimeout(() => { if (m.isConnected) m.classList.remove('bg-hide'); }, 0); }
+  };
+}
+// 寫入：背景送出、成功後重畫畫面；還有暫存在本機的作業時間時，批次資料的寫入跟它們一起送（可能參照本機新增的紀錄）
 async function mut(action, payload, okMsg, btn) {
   if (btn) btn.disabled = true;
-  showLoading(L('Saving…', '儲存中…'));
+  const done = bgSave(btn);
+  let ok = false;
   try {
     if (/^(sv|pause|sighting)\./.test(action)) while (PEND_BUSY) await new Promise(r => setTimeout(r, 300));   // 等背景同步送完，避免重複送
     const d = /^(sv|pause|sighting)\./.test(action) && pendOps().length ? await pendSend({ action, payload }) : await api(action, payload, { reload: true });
+    ok = true;
     if (okMsg) toast(okMsg);
     render();
     return d;
   } catch (e) { toast(e.message, 'error'); throw e; }
-  finally { hideLoading(); if (btn) btn.disabled = false; }
+  finally { done(ok); if (btn) btn.disabled = false; }
 }
 
 // ==================== 作業時間先存本機、背景同步 ====================
@@ -738,9 +753,10 @@ async function pendRun() {
 function pendStatus() {
   const el = $('liveTxt'); if (!el) return;
   const n = pendOps().length;
-  if (PEND_BUSY || (n && !PEND_FAIL)) { el.textContent = L('Syncing…', '同步中…'); liveLight('syncing'); }
+  if (BG_SAVING) { el.textContent = L('Saving…', '儲存中…'); liveLight('syncing'); }
+  else if (PEND_BUSY || (n && !PEND_FAIL)) { el.textContent = L('Syncing…', '同步中…'); liveLight('syncing'); }
   else if (n) { el.textContent = L(`Not synced (${n}) — retrying`, `未同步 ${n} 筆，自動重試中`); liveLight('fail'); }
-  else if (/同步中|Syncing|未同步|Not synced/.test(el.textContent)) {
+  else if (/同步中|Syncing|未同步|Not synced|儲存中|Saving/.test(el.textContent)) {
     el.textContent = L('Synced', '同步完成'); liveLight('');
     setTimeout(() => { if (/同步完成|Synced/.test(el.textContent)) { el.textContent = L('Live', '即時'); liveLight(''); } }, 3000);
   }
@@ -814,10 +830,9 @@ async function pendSave(btn) {
   while (PEND_BUSY) await new Promise(r => setTimeout(r, 300));
   if (!pendOps().length) return true;
   PEND_BUSY = true; if (btn) btn.disabled = true; pendStatus();
-  showLoading(L('Syncing…', '同步中…'));
   try { await pendSend(); PEND_FAIL = false; toast(L('Synced', '同步完成')); return true; }
   catch (e) { PEND_FAIL = true; toast(e.message, 'error'); return false; }
-  finally { PEND_BUSY = false; hideLoading(); if (btn) btn.disabled = false; pendStatus(); render(); }
+  finally { PEND_BUSY = false; if (btn) btn.disabled = false; pendStatus(); render(); }
 }
 async function pendDiscard() {
   if (!(await confirmBox(L('Discard all changes that have not been uploaded? This cannot be undone.', '確定捨棄所有尚未上傳的變更？捨棄後無法復原。'), L('Discard', '捨棄'), true))) return;
@@ -3727,7 +3742,7 @@ async function dprPrint() {
   setTimeout(() => window.print(), 100);
 }
 
-window.addEventListener('beforeunload', e => { if (DPR.dirty || (TOKEN && pendOps().length)) { e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('beforeunload', e => { if (DPR.dirty || BG_SAVING || (TOKEN && pendOps().length)) { e.preventDefault(); e.returnValue = ''; } });
 
 // ==================== 離岸環保統計（只有管理員；資料在 S.env） ====================
 const ENV_LABEL = {
@@ -4302,13 +4317,14 @@ function obsSelChanged() {
 async function bulkDeleteObservers(btn) {
   const ids = Array.from(document.querySelectorAll('.obs-chk:checked')).map(c => c.value);
   if (!ids.length || !(await confirmBox(L(`Delete ${ids.length} observers?`, `確定刪除 ${ids.length} 位觀察員？`), L('Delete', '刪除'), true))) return;
-  btn.disabled = true; showLoading(L('Deleting…', '刪除中…'));
+  btn.disabled = true;
+  const done = bgSave(btn);
   let n = 0;
   try {
     for (const id of ids) { await api('observer.delete', { id }); n++; }
   } catch (e) { toast(e.message, 'error'); }
   try { S = await api('data.load'); LAST_REV = S.rev; } catch (e) {}
-  hideLoading(); toast(L(`${n} deleted`, `已刪除 ${n} 位`)); render();
+  done(true); toast(L(`${n} deleted`, `已刪除 ${n} 位`)); render();
 }
 function observerModal(id) {
   const o = id ? S.observers.find(x => x.id === id) : { role: 'TCO', active: 'TRUE' };
@@ -4329,7 +4345,8 @@ function bulkObservers() {
   openModal(L('Bulk add observers', '批次新增觀察員'), `<div class="fg"><label>${L('One per line: name, role (TCO/PAMO), company', '每行一位：姓名, 職務(TCO/PAMO), 公司')}</label>
     <textarea id="boText" rows="10" placeholder="莊子毅, TCO, ABC&#10;潘昀展, PAMO, ABC"></textarea></div>`, { perm: 'master', onSave: async (bg, btn) => {
     const rows = lines(val(bg, 'boText')).map(l => l.split(/[,，\t]/).map(x => x.trim()));
-    btn.disabled = true; showLoading(L('Saving…', '儲存中…'));
+    btn.disabled = true;
+    const done = bgSave(btn);
     let n = 0;
     try {
       for (const r of rows) {
@@ -4339,7 +4356,7 @@ function bulkObservers() {
       }
       S = await api('data.load'); LAST_REV = S.rev;
     } catch (e) { toast(e.message, 'error'); }
-    hideLoading(); toast(L(`${n} added`, `新增 ${n} 位`)); render();
+    done(true); toast(L(`${n} added`, `新增 ${n} 位`)); render();
   } });
 }
 function adminItems() {
