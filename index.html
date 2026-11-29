@@ -2507,6 +2507,11 @@ function crewRead(root) {
   });
   return c;
 }
+// 同後端 crewHasPam_：職位名稱 PAM 開頭的有勾人＝船上有被動聲學
+function crewHasPam(crew) {
+  let c = crew; if (typeof c === 'string') { try { c = JSON.parse(c || '{}'); } catch (e) { c = {}; } }
+  return Object.keys(c || {}).some(k => /^PAM/i.test(k) && String((c[k] && c[k].id) || '').split(',').some(Boolean));
+}
 function crewIdsOf(crew) { return Object.values(crew || {}).map(c => String((c && c.id) || '')).join(',').split(',').filter(Boolean); }
 // 新增批次時：某船勾了的人，在其他船的清單裡鎖住
 function crewLock(area) {
@@ -2730,13 +2735,13 @@ function slotLabel(k) {
   return L(k.slice(5, 10) + ' ' + k.slice(11, 13) + ':00–' + e + ':00', Number(k.slice(5, 7)) + '月' + Number(k.slice(8, 10)) + '日 ' + k.slice(11, 13) + '時~' + e + '時');
 }
 function uploadGrid(sv, ed) {
-  const hasS = S.sightings.some(x => x.sv_id === sv.id), hasP = S.pauses.some(x => x.sv_id === sv.id);
+  const hasS = S.sightings.some(x => x.sv_id === sv.id), hasP = S.pauses.some(x => x.sv_id === sv.id), hasPam = crewHasPam(sv.crew);
   const list = itemsActive().concat(S.items.filter(i => !bool(i.active) && S.files.some(f => f.sv_id === sv.id && f.item_id === i.id)));
   const card = (i, slot) => {
     const kind = i.kind === 'photo' ? 'photo' : 'doc';
     const fs = S.files.filter(f => f.sv_id === sv.id && f.item_id === i.id && (!slot || f.slot === slot));
-    const needed = bool(i.required) && (i.cond !== 'sighting' || hasS) && (i.cond !== 'pause' || hasP);
-    const cond = i.cond === 'sighting' ? L('if sighting', '有目擊時') : i.cond === 'pause' ? L('if paused', '有暫停施工時') : '';
+    const needed = bool(i.required) && (i.cond !== 'sighting' || hasS) && (i.cond !== 'pause' || hasP) && (i.cond !== 'pam' || hasPam);
+    const cond = i.cond === 'sighting' ? L('if sighting', '有目擊時') : i.cond === 'pause' ? L('if paused', '有暫停施工時') : i.cond === 'pam' ? L('if a PAMO is on board', '船上有 PAMO 時') : '';
     const nm = LANG === 'zh' ? i.name_zh : (i.name_en || i.name_zh);
     return `<div class="item ${fs.length ? 'ok' : (needed ? 'miss' : '')}">
         <div class="item-h"><div><b>${esc(nm)}</b><div class="small muted">${needed ? L('Required', '必傳') : (bool(i.required) ? L('Not needed', '免傳') : L('Optional', '選填'))}${cond ? ' · ' + cond : ''}${kind === 'photo' ? ' · ' + L('multiple allowed', '可多張') : ''}</div>
@@ -4361,7 +4366,7 @@ function bulkObservers() {
 }
 function adminItems() {
   const list = S.items.slice().sort((a, b) => (a.kind + String(a.sort).padStart(4, '0')).localeCompare(b.kind + String(b.sort).padStart(4, '0')));
-  const cond = { always: L('Always', '每批次'), sighting: L('Only if a sighting', '有目擊時'), pause: L('Only if paused', '有暫停施工時') };
+  const cond = { always: L('Always', '每批次'), sighting: L('Only if a sighting', '有目擊時'), pause: L('Only if paused', '有暫停施工時'), pam: L('Only if a PAMO is on board', '船上有 PAMO 時') };
   $('adminBody').innerHTML = `<div class="alert blue">${L('Every MMO vessel in every batch must upload each active required item. Changes apply to all batches (past batches are re-checked).', '每個批次的每艘 MMO 船都要上傳啟用中的必傳項目：文件每船一份，照片每 12 小時時段（00–12、12–24）各一組。修改後所有批次都會重新檢核缺件。')}</div>
     <div class="section"><div class="section-header"><h3>${L('Upload items', '上傳項目')}</h3><button class="btn btn-green btn-sm" onclick="itemModal()">＋ ${L('Add item', '新增項目')}</button></div>
     <div class="table-wrap"><table class="tbl"><tr><th>${L('Kind', '類型')}</th><th>${L('Name', '名稱')}</th><th>${L('Required', '必傳')}</th><th>${L('When', '條件')}</th><th>${L('Sort', '排序')}</th><th>${L('Status', '狀態')}</th></tr>
@@ -4374,7 +4379,7 @@ function itemModal(id) {
     <div class="fg"><label>${L('Name (Chinese)', '名稱（中文）')} *</label><input id="iZh" value="${esc(i.name_zh)}"></div>
     <div class="fg"><label>${L('Name (English)', '名稱（英文）')}</label><input id="iEn" value="${esc(i.name_en)}"></div>
     <div class="fg"><label>${L('Kind', '類型')}</label><select id="iKind">${opts([{ v: 'doc', t: L('Document', '文件') }, { v: 'photo', t: L('Photo', '照片') }], i.kind)}</select></div>
-    <div class="fg"><label>${L('When required', '何時需要')}</label><select id="iCond">${opts([{ v: 'always', t: L('Every batch', '每批次') }, { v: 'sighting', t: L('Only if a sighting', '有目擊時') }, { v: 'pause', t: L('Only if paused', '有暫停施工時') }], i.cond || 'always')}</select></div>
+    <div class="fg"><label>${L('When required', '何時需要')}</label><select id="iCond">${opts([{ v: 'always', t: L('Every batch', '每批次') }, { v: 'sighting', t: L('Only if a sighting', '有目擊時') }, { v: 'pause', t: L('Only if paused', '有暫停施工時') }, { v: 'pam', t: L('Only if a PAMO is on board', '船上有 PAMO 時') }], i.cond || 'always')}</select></div>
     <div class="fg"><label>${L('Sort order', '排序')}</label><input id="iSort" inputmode="numeric" value="${esc(i.sort)}"></div>
     <div class="fg"><label>&nbsp;</label><div class="toolbar"><label class="chk"><input type="checkbox" id="iReq" ${bool(i.required) ? 'checked' : ''}> ${L('Required', '必傳')}</label>
       <label class="chk"><input type="checkbox" id="iAct" ${bool(i.active) ? 'checked' : ''}> ${L('Active', '啟用')}</label></div></div></div>`, {

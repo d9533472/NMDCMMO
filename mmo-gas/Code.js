@@ -10,7 +10,7 @@
 // 角色：admin（全部，固定）＋後台自訂角色（Roles 表，勾選 PERMS 裡的功能）；預設 mmo（填報批次）、viewer（唯讀共用帳號）
 // ============================================================
 
-const VERSION = '1.10.6';
+const VERSION = '1.10.7';
 // 自動編號的批次從 10 號開始（1–9 號是年初作業，之後手動補登）
 const FIRST_AUTO_SHIFT_NO = 10;
 const ROOT_FOLDER_ID = '1uVkbv4tndRVERhrHmHUzaTvPlHaFV4em';
@@ -100,7 +100,7 @@ const ITEM_SEED = [
   ['doc', '作業紀錄表', 'Operation log', 'always'],
   ['doc', '施工紀錄表', 'Construction log', 'always'],
   ['photo', '鯨豚觀察員監測照片', 'MMO monitoring photos', 'always', MMO_PHOTO_NOTE],
-  ['photo', '被動聲學監測照片', 'PAM monitoring photos', 'always'],
+  ['photo', '被動聲學監測照片', 'PAM monitoring photos', 'pam'],
   ['photo', 'AIS 照片', 'AIS photos', 'always']
 ];
 
@@ -481,6 +481,12 @@ function ensureSchema_() {
         Repo.insert('Roles', { id: 'crew', name: '船員（只填每日報告）', perms: 'dpr,dpr.edit', sort: String(rs.reduce((m, r) => Math.max(m, Number(r.sort) || 0), 0) + 1), updated_at: nowIso_() });
       }
       props.setProperty('v190_dpr', '1');
+      bumpRev_();
+    }
+    // v1.10.7：被動聲學監測照片改成船上有 PAMO 才要傳（後台改過的不動）
+    if (!props.getProperty('v1107_pam')) {
+      Repo.all('UploadItems').forEach(i => { if (i.name_zh === '被動聲學監測照片' && i.cond === 'always') Repo.update('UploadItems', i.id, { cond: 'pam' }); });
+      props.setProperty('v1107_pam', '1');
       bumpRev_();
     }
     // v1.8.16：PAM 偵測紀錄表改成有目擊才要傳；鯨豚觀察員監測照片加日夜間說明（後台改過的不動）
@@ -953,12 +959,13 @@ function checks_(sv, pauses, sightings, files, items, st, pos, svs) {
       hh + ' 目擊後 ' + mins_(s.time, p.start) + ' 分鐘才暫停施工（應於 ' + respMin + ' 分鐘內啟動應變）');
   });
 
-  const hasSighting = ss.length > 0, hasPause = ps.length > 0;
+  const hasSighting = ss.length > 0, hasPause = ps.length > 0, hasPam = crewHasPam_(sv.crew);
   const missing = [];
   const cnt = { doc: [0, 0], photo: [0, 0] }, slots = shiftSlots_(sv, svs || [sv]);
   items.filter(i => bool_(i.active) && bool_(i.required)).forEach(i => {
     if (i.cond === 'sighting' && !hasSighting) return;
     if (i.cond === 'pause' && !hasPause) return;
+    if (i.cond === 'pam' && !hasPam) return;
     const k = i.kind === 'photo' ? 'photo' : 'doc';
     if (k === 'photo') {   // 照片每 12 小時時段各一組
       slots.forEach(t => {
@@ -1144,6 +1151,11 @@ function shiftVesselIds_(shiftId) {
 function crewIds_(crew) {
   const c = typeof crew === 'string' ? parseJson_(crew, {}) : (crew || {});
   return Object.keys(c).reduce((a, k) => a.concat(String((c[k] && c[k].id) || '').split(',').filter(Boolean)), []);
+}
+/** 船上有排 PAMO（被動聲學觀察員）：職位名稱 PAM 開頭的有勾人 */
+function crewHasPam_(crew) {
+  const c = typeof crew === 'string' ? parseJson_(crew, {}) : (crew || {});
+  return Object.keys(c).some(k => /^PAM/i.test(k) && String((c[k] && c[k].id) || '').split(',').some(Boolean));
 }
 /** 同一批次中，一位觀察人員只能在一艘 MMO 船 */
 function crewUnique_(lists) {
