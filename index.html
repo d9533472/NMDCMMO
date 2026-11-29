@@ -1322,6 +1322,15 @@ function wxStats(d, c, win) {
 }
 function wxTone(hs, c) { return hs === null || hs === undefined ? 'na' : hs >= c.wave ? 'bad' : hs >= c.wave * 0.8 ? 'warn' : 'ok'; }
 let L_ = window.LEAFLET || null;   // Leaflet（window.L 會跟翻譯函式 L() 撞名，所以載入時另存一份）
+// 底圖：Esri 海洋圖只有到 z10 的圖資（再放大會被拉伸變糊），所以 z≤10 用海洋圖、z11 以上自動換成 CARTO Voyager（高解析、支援 Retina）
+const ESRI_OCEAN = n => 'https://server.arcgisonline.com/ArcGIS/rest/services/Ocean/' + n + '/MapServer/tile/{z}/{y}/{x}';
+function seaLayers(ref) {
+  const ls = [L_.tileLayer(ESRI_OCEAN('World_Ocean_Base'), { maxZoom: 10, attribution: 'Esri, GEBCO, NOAA' })];
+  if (ref !== false) ls.push(L_.tileLayer(ESRI_OCEAN('World_Ocean_Reference'), { maxZoom: 10 }));
+  ls.push(L_.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { minZoom: 11, maxZoom: 19, subdomains: 'abcd', attribution: '© OpenStreetMap © CARTO' }));
+  return ls;
+}
+function seaTiles(map, ref) { return seaLayers(ref).map(l => l.addTo(map)); }
 function wxPin(hs, c) {
   return L_.divIcon({ className: '', iconSize: null, html: `<div class="wx-pin ${wxTone(hs, c)}">${wxNum(hs, 1)}</div>` });
 }
@@ -1461,8 +1470,7 @@ function renderWeather() {
     if (L_) {
       WX.map = L_.map('wxMap', { scrollWheelZoom: false, zoomControl: true });
       WX.map.zoomControl.setPosition('topright');
-      L_.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Ocean/World_Ocean_Base/MapServer/tile/{z}/{y}/{x}', { maxZoom: 16, maxNativeZoom: 10, attribution: 'Esri, GEBCO, NOAA' }).addTo(WX.map);
-      L_.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Ocean/World_Ocean_Reference/MapServer/tile/{z}/{y}/{x}', { maxZoom: 16, maxNativeZoom: 10 }).addTo(WX.map);
+      seaTiles(WX.map);
       if (c.pts.length > 1) L_.polyline(c.pts.map(p => [p.lat, p.lon]), { color: '#002038', weight: 3, opacity: .55, dashArray: '7 6' }).addTo(WX.map);
       WX.layer = L_.layerGroup().addTo(WX.map);
       WX.bounds = L_.latLngBounds(c.pts.map(p => [p.lat, p.lon])).pad(0.12);
@@ -1611,7 +1619,8 @@ function wxVessels() {
   if (!WX.map.hasLayer(WX.vlayer)) WX.vlayer.addTo(WX.map);
   WX.vlayer.clearLayers();
   const pts = [];
-  S.vessels.filter(v => bool(v.active) && v.last_lat && v.last_lon).forEach(v => {
+  const hide = mapHiddenIds();
+  S.vessels.filter(v => bool(v.active) && v.last_lat && v.last_lon && !hide.includes(v.id)).forEach(v => {
     const lat = parseFloat(v.last_lat), lon = parseFloat(v.last_lon);
     if (!isFinite(lat) || !isFinite(lon)) return;
     if (bool(v.tracking)) {
@@ -1740,7 +1749,7 @@ function drawDistMap(s) {
   const map = DIST.map = L_.map(el, { scrollWheelZoom: false, zoomControl: true, zoomSnap: .25 });
   DIST.id = s.id;
   map.zoomControl.setPosition('topright');
-  L_.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Ocean/World_Ocean_Base/MapServer/tile/{z}/{y}/{x}', { maxZoom: 16, maxNativeZoom: 10, attribution: 'Esri, GEBCO, NOAA' }).addTo(map);
+  seaTiles(map, false);
   const vs = svsOf(s.id), pin = (p, ico) => L_.marker([p.lat, p.lon], { zIndexOffset: 1000, icon: L_.divIcon({ className: '', iconSize: null, html: `<div class="vs-pin"><b>${ico}</b>${esc(p.name || '')}</div>` }) }).addTo(map);
   distDrawOn(map, s, vs, { permanent: true, direction: 'center', className: 'dist-tip' });
   pin({ lat: c0.lat, lon: c0.lon }, '🏗');
@@ -1940,27 +1949,49 @@ function vesselPosSection() {
 }
 /** 勾選自動更新船位的船（設定 pos_vessels） */
 function posVesselIds() { return String(S.settings.pos_vessels || '').split(',').filter(Boolean); }
-/** 海象地圖下方：勾選要自動更新船位的船（會消耗 API 點數）＋立即更新船位 */
+/** 地圖上不顯示的船（每台裝置各自記住；預設全部顯示，新加的船也會自動出現） */
+function mapHiddenIds() {
+  if (!WX.mapHide) { try { WX.mapHide = JSON.parse(localStorage.getItem('mmo_map_hide') || '[]') || []; } catch (e) { WX.mapHide = []; } }
+  return WX.mapHide;
+}
+function mapVesselToggle(cb) {
+  const ids = mapHiddenIds().filter(x => x !== cb.value && S.vessels.some(v => v.id === x));
+  if (!cb.checked) ids.push(cb.value);
+  WX.mapHide = ids;
+  try { localStorage.setItem('mmo_map_hide', JSON.stringify(ids)); } catch (e) {}
+  wxVessels(); wxRenderShipPick();
+}
+/** 下拉選單（key：'map' 地圖顯示、'pos' 自動更新船位） */
+function wxDropdown(key, label, on, total, items) {
+  const open = WX.shipPickOpen === key;
+  return `<div class="wxsp-dd"><button type="button" class="wxsp-btn${open ? ' open' : ''}" onclick="wxShipPickToggle('${key}')" aria-expanded="${open}">${label} <span class="cnt">(${on}/${total})</span><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 7.5 L6 4 L9.5 7.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <div class="wxsp-panel" ${open ? '' : 'hidden'}>${items}</div></div>`;
+}
+/** 海象地圖下方：選擇地圖要顯示哪些船（所有人）；管理員另可勾選要自動更新船位的船（會消耗 API 點數）＋立即更新船位 */
 function wxRenderShipPick() {
   const box = document.getElementById('wxShipPick');
   if (!box) return;
   const apiOn = !!S.settings.ais_api_url && !!S.settings.ais_api_key;
   const list = S.vessels.filter(v => bool(v.active)).sort((a, b) => (a.kind + a.name).localeCompare(b.kind + b.name));
-  if (!can('settings') || !list.length) { box.style.display = 'none'; return; }
+  const shown = list.filter(v => v.last_lat && v.last_lon), admin = can('settings');
+  if (!(admin ? list.length : shown.length)) { box.style.display = 'none'; return; }
   box.style.display = '';
-  const ids = posVesselIds(), open = !!WX.shipPickOpen, on = list.filter(v => ids.includes(v.id)).length;
-  box.innerHTML = `<div class="wxsp-dd" id="wxspDd"><button type="button" class="wxsp-btn${open ? ' open' : ''}" onclick="wxShipPickToggle()" aria-expanded="${open}">🚢 ${L('Auto-update positions', '自動更新船位')} <span class="cnt">(${on}/${list.length})</span><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 7.5 L6 4 L9.5 7.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-    <div class="wxsp-panel" ${open ? '' : 'hidden'}>${list.map(v => `<label class="chk" ${v.mmsi ? '' : `title="${L('No MMSI', '未填 MMSI')}"`}><input type="checkbox" value="${v.id}" onchange="posVesselToggle(this)" ${ids.includes(v.id) ? 'checked' : ''} ${v.mmsi ? '' : 'disabled'}> <span class="notr">${v.kind === 'construction' ? '🏗' : '⛴'} ${esc(v.name)}</span>${v.mmsi ? '' : ' <span class="hint">⚠ MMSI</span>'}</label>`).join('')}</div></div>
-    <button type="button" class="btn btn-secondary btn-sm" onclick="refreshPos('', this)" ${apiOn && on ? '' : 'disabled'} title="${apiOn ? '' : L('Position API not set up', '尚未設定船位 API')}">🔄 ${L('Update positions', '更新船位')}</button>
-    <span class="warn">⚠ ${L(`Ticked vessels are updated every ${Number(S.settings.pos_interval_min) || 0} min and each update uses API credits (1 per vessel). Only tick vessels that are actually working offshore. Vessels recording a track are always updated.`, `勾選的船每 ${Number(S.settings.pos_interval_min) || 0} 分鐘自動更新，每艘船每次更新扣 1 點，請確認該船有在海上作業再勾選。記錄軌跡中的船不論是否勾選都會更新。`)}</span>`;
+  const vName = v => `<span class="notr">${v.kind === 'construction' ? '🏗' : '⛴'} ${esc(v.name)}</span>`;
+  const hide = mapHiddenIds(), ids = posVesselIds(), on = list.filter(v => ids.includes(v.id)).length;
+  box.innerHTML = (shown.length ? wxDropdown('map', '🗺 ' + L('Show on map', '地圖顯示'), shown.filter(v => !hide.includes(v.id)).length, shown.length,
+      shown.map(v => `<label class="chk"><input type="checkbox" value="${v.id}" onchange="mapVesselToggle(this)" ${hide.includes(v.id) ? '' : 'checked'}> ${vName(v)}</label>`).join('')) : '')
+    + (!admin ? '' : wxDropdown('pos', '🚢 ' + L('Auto-update positions', '自動更新船位'), on, list.length,
+      list.map(v => `<label class="chk" ${v.mmsi ? '' : `title="${L('No MMSI', '未填 MMSI')}"`}><input type="checkbox" value="${v.id}" onchange="posVesselToggle(this)" ${ids.includes(v.id) ? 'checked' : ''} ${v.mmsi ? '' : 'disabled'}> ${vName(v)}${v.mmsi ? '' : ' <span class="hint">⚠ MMSI</span>'}</label>`).join(''))
+    + `<button type="button" class="btn btn-secondary btn-sm" onclick="refreshPos('', this)" ${apiOn && on ? '' : 'disabled'} title="${apiOn ? '' : L('Position API not set up', '尚未設定船位 API')}">🔄 ${L('Update positions', '更新船位')}</button>
+    <span class="warn">⚠ ${L(`Ticked vessels are updated every ${Number(S.settings.pos_interval_min) || 0} min and each update uses API credits (1 per vessel). Only tick vessels that are actually working offshore. Vessels recording a track are always updated.`, `勾選的船每 ${Number(S.settings.pos_interval_min) || 0} 分鐘自動更新，每艘船每次更新扣 1 點，請確認該船有在海上作業再勾選。記錄軌跡中的船不論是否勾選都會更新。`)}</span>`);
 }
-function wxShipPickToggle(force) {
-  const open = force === undefined ? !WX.shipPickOpen : force;
-  if (open === !!WX.shipPickOpen) return;
+function wxShipPickToggle(key) {
+  const open = key === false ? '' : WX.shipPickOpen === key ? '' : key;
+  if (open === (WX.shipPickOpen || '')) return;
   WX.shipPickOpen = open; wxRenderShipPick();
 }
 // 點選單外面或按 Esc 收起下拉選單
-document.addEventListener('mousedown', e => { if (WX.shipPickOpen && !e.target.closest('#wxspDd')) wxShipPickToggle(false); });
+document.addEventListener('mousedown', e => { if (WX.shipPickOpen && !e.target.closest('.wxsp-dd')) wxShipPickToggle(false); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && WX.shipPickOpen) wxShipPickToggle(false); });
 async function posVesselToggle(cb) {
   const id = cb.value, on = cb.checked;
@@ -2898,7 +2929,6 @@ function nm(a, b) {
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 const TQ_START = '#00B050', TQ_END = '#e5262b';
-const TRK_TILES = ['Ocean/World_Ocean_Base', 'Ocean/World_Ocean_Reference'].map(n => 'https://server.arcgisonline.com/ArcGIS/rest/services/' + n + '/MapServer/tile/{z}/{y}/{x}');
 const tqPos = p => Math.abs(+p.lat).toFixed(4) + '°' + (+p.lat >= 0 ? 'N' : 'S') + ' ' + Math.abs(+p.lon).toFixed(4) + '°' + (+p.lon >= 0 ? 'E' : 'W');
 // 起終點標籤：船名、日期時間（UTC+8）、經緯度
 const tqLabel = (g, p, tag) => [tag + ' · ' + g.v.name, p.time.slice(0, 16).replace('T', ' '), tqPos(p)];
@@ -3023,8 +3053,7 @@ function tqRender() {
   if (!L_) return;
   TQ.map = L_.map('trkMap', { scrollWheelZoom: false, zoomControl: false });
   L_.control.zoom({ position: 'topright' }).addTo(TQ.map);
-  L_.tileLayer(TRK_TILES[0], { maxZoom: 16, maxNativeZoom: 10, attribution: 'Esri, GEBCO, NOAA' }).addTo(TQ.map);
-  L_.tileLayer(TRK_TILES[1], { maxZoom: 16, maxNativeZoom: 10 }).addTo(TQ.map);
+  seaTiles(TQ.map);
   const all = [];
   const ll = p => [+p.lat, +p.lon], tip = (g, p, tag) => `${tag ? tag + ' · ' : ''}${esc(g.v.name)} ${esc(fmtT(p.time, true))}${p.speed !== '' ? ' · ' + esc(p.speed) + ' kn' : ''}`;
   let hasGap = false;
@@ -3186,8 +3215,8 @@ async function trackImage(svId, auto) {
     document.body.appendChild(el);
     map = L_.map(el, { zoomControl: false, attributionControl: false, fadeAnimation: false, zoomAnimation: false });
     map.fitBounds(L_.latLngBounds(gs.flatMap(g => g.pts.map(p => [+p.lat, +p.lon]))).pad(0.25), { maxZoom: 13 });
-    const layers = TRK_TILES.map(u => L_.tileLayer(u, { maxZoom: 16, maxNativeZoom: 10 }));
-    const loaded = Promise.all(layers.map(l => new Promise(res => l.once('load', res))));
+    const layers = seaLayers(), z = Math.round(map.getZoom());   // 只等這個縮放級別會顯示的圖層載完
+    const loaded = Promise.all(layers.filter(l => z >= (l.options.minZoom || 0) && z <= l.options.maxZoom).map(l => new Promise(res => l.once('load', res))));
     layers.forEach(l => l.addTo(map));
     await Promise.race([loaded, new Promise(res => setTimeout(res, 8000))]);
     const url = await tqCanvasUrl(map, gs);
