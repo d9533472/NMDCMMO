@@ -1545,6 +1545,15 @@ function deleteTracks_(u, p) {
   return withLock_(() => {
     const busy = Repo.all('Vessels').filter(v => bool_(v.tracking) && ids.indexOf(String(v.track_id)) >= 0);
     if (busy.length) fail_('Stop recording first: ' + busy.map(v => v.name).join(', '));
+    // 綁定批次的不能刪：船在批次中（MMO 船或施工船），且記錄時間和批次時段重疊（前端 tqBound 同規則）
+    const svs = Repo.all('ShiftVessels').filter(x => x.pre_start), cut = s => String(s || '').slice(0, 16);
+    const bound = Repo.all('Tracks').filter(t => ids.indexOf(String(t.id)) >= 0).filter(t => Repo.all('Shifts').some(s => {
+      const own = svs.filter(x => x.shift_id === s.id);
+      if (!own.length || !(s.construction_vessel_id === t.vessel_id || own.some(x => x.vessel_id === t.vessel_id))) return false;
+      const from = own.map(x => cut(x.pre_start)).sort()[0], to = own.every(x => x.work_end) ? own.map(x => cut(x.work_end)).sort().pop() : '9999';
+      return cut(t.start) <= to && (cut(t.end) || '9999') >= from;
+    }));
+    if (bound.length) fail_('Linked to a batch, cannot be deleted: ' + bound.map(t => t.vessel_name + ' ' + cut(t.start).replace('T', ' ')).join(', '));
     const set = {};
     ids.forEach(id => { set[id] = 1; });
     const n = Repo.removeWhere('Tracks', t => set[t.id]);
