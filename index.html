@@ -1779,7 +1779,7 @@ async function distHistory(svId) {
   const base = A.length >= B.length ? A : B, other = base === A ? B : A;
   const pts = base.map(p => { const q = posAt(other, p.ms); return q ? { t: p.t, ms: p.ms, d: Math.round(distM(p, q)) } : null; }).filter(Boolean);
   if (!pts.length) {
-    box.textContent = L('Not enough AIS positions for both vessels in this period. Record tracks on both vessels during the batch for 10-minute data.', '這段時間兩船的 AIS 船位不足。批次中對兩艘船都開啟「記錄軌跡」，就會有每 10 分鐘的資料。');
+    box.textContent = L('Not enough AIS positions for both vessels in this period. Record tracks on both vessels during the batch for a position every ' + (Number(S.settings.track_interval_min) || 20) + ' min.', '這段時間兩船的 AIS 船位不足。批次中對兩艘船都開啟「記錄軌跡」，就會有每 ' + (Number(S.settings.track_interval_min) || 20) + ' 分鐘的資料。');
     return;
   }
   distRenderChart(box, pts);
@@ -1911,7 +1911,7 @@ function pauseStatsSection() {
 }
 function vesselPosSection() {
   const vs = S.vessels.filter(v => bool(v.active) && v.mmsi).sort((a, b) => (a.kind + a.name).localeCompare(b.kind + b.name));
-  const iv = Number(S.settings.pos_interval_min), tiv = Number(S.settings.track_interval_min) || 10;
+  const iv = Number(S.settings.pos_interval_min), tiv = Number(S.settings.track_interval_min) || 20;
   const apiOn = !!S.settings.ais_api_url && !!S.settings.ais_api_key, sel = posVesselIds(), nSel = vs.filter(v => sel.includes(v.id)).length;
   const head = `<div class="section-header"><div><h3>🛰 ${L('Vessel positions (AIS)', '船舶即時位置（AIS）')}</h3>
       <div class="small muted" style="margin-top:2px">${apiOn ? (iv > 0 ? L(`Auto update every ${iv} min (${nSel} ticked vessel${nSel === 1 ? '' : 's'})`, `每 ${iv} 分鐘自動更新（勾選的 ${nSel} 艘）`) : L('Auto update off', '自動更新已關閉')) + ' · ' + L('tracks every ' + tiv + ' min', '軌跡每 ' + tiv + ' 分鐘') : L('Position API not set up', '尚未設定船位 API')}${S.posTick ? ' · ' + L('last run ', '排程 ') + fmtT(S.posTick) : ''}</div></div>
@@ -2011,8 +2011,8 @@ async function refreshPos(id, btn) {
 }
 async function trackStart(id, btn) {
   const v = S.vessels.find(x => x.id === id);
-  if (!(await confirmBox(L(`Start recording the track of ${esc(v.name)}? A position is saved every ${Number(S.settings.track_interval_min) || 10} min (uses API credits) until you press Stop.`,
-    `開始記錄「${esc(v.name)}」的軌跡？每 ${Number(S.settings.track_interval_min) || 10} 分鐘存一筆船位（會消耗 API 點數），直到按「停止記錄」。`), L('Start', '開始記錄')))) return;
+  if (!(await confirmBox(L(`Start recording the track of ${esc(v.name)}? A position is saved every ${Number(S.settings.track_interval_min) || 20} min (uses API credits) until you press Stop.`,
+    `開始記錄「${esc(v.name)}」的軌跡？每 ${Number(S.settings.track_interval_min) || 20} 分鐘存一筆船位（會消耗 API 點數），直到按「停止記錄」。`), L('Start', '開始記錄')))) return;
   mut('track.start', { vessel_id: id }, L('Track recording started', '已開始記錄軌跡'), btn).catch(() => {});
 }
 async function trackStop(id, btn) {
@@ -2944,7 +2944,7 @@ function tqT(g, p) {
 // 斷訊門檻＝該段更新間隔的 3 倍（至少 30 分）：記錄軌跡中約 10 分一筆、平時約 60 分一筆
 function tqGapLimit(a, b) {
   const t = a.track_id && a.track_id === b.track_id && S.tracks.find(x => x.id === a.track_id);
-  const iv = t ? Number(t.interval_min) || Number(S.settings.track_interval_min) || 10 : Number(S.settings.pos_interval_min) || 60;
+  const iv = t ? Number(t.interval_min) || Number(S.settings.track_interval_min) || 20 : Number(S.settings.pos_interval_min) || 60;
   return Math.max(30, iv * 3);
 }
 function tqSegs(g) {
@@ -4448,11 +4448,15 @@ function adminSettings() {
       <div class="fg"><label>${L('Auto update (vessels ticked under the sea-state map on the dashboard)', '自動更新船位（儀表板海象地圖下方勾選的船）')}</label>
         <select id="st_pos_interval_min">${opts([{ v: '0', t: L('Off', '關閉') }, { v: '30', t: L('Every 30 min', '每 30 分鐘') }, { v: '60', t: L('Every hour', '每小時') }, { v: '120', t: L('Every 2 hours', '每 2 小時') }], st.pos_interval_min)}</select></div>
       <div class="fg"><label>${L('While recording a track', '記錄軌跡時')}</label>
-        <select id="st_track_interval_min">${opts([5, 10, 15, 30, 60].map(n => ({ v: String(n), t: L('Every ' + n + ' min', '每 ' + n + ' 分鐘') })), st.track_interval_min)}</select></div>
+        <select id="st_track_interval_min">${opts([5, 10, 15, 20, 30, 60].map(n => ({ v: String(n), t: L('Every ' + n + ' min', '每 ' + n + ' 分鐘') })), st.track_interval_min)}</select></div>
       <div class="fg full"><span class="small muted" id="creditEst"></span></div>
       <div class="fg full"><label>${L('API URL — {mmsi} is replaced by the vessel MMSI (the key is sent in the x-api-key header)', 'API 網址：{mmsi} 會代入船舶 MMSI（金鑰以 x-api-key 標頭傳送）')}</label><input id="st_ais_api_url" class="mono" value="${esc(st.ais_api_url)}" onfocus="if(!this.value)this.value=this.placeholder" placeholder="https://api.datalastic.com/api/v0/vessel?mmsi={mmsi}"></div>
       <div class="fg full"><label>${L('API key (stored on the server only)', 'API 金鑰（只存在伺服器端）')}</label><input id="st_ais_api_key" class="mono" value="${esc(st.ais_api_key)}"></div>
       <div class="full toolbar"><button class="btn btn-sm" type="button" onclick="testAis(this)">🔑 ${L('Test key (free, no credits used)', '測試金鑰（不扣點）')}</button><span class="small muted" id="aisTest">${L('Save settings first, then test.', '請先儲存設定再測試。')}</span></div>
+      <div class="fg full"><label>${L('OPTS link key — paste it into OPTS → System admin → vessel tracking, so OPTS reuses the positions fetched here instead of using its own credits', 'OPTS 連結金鑰：貼到 OPTS「系統管理 → 船位追蹤」，OPTS 就會直接用這裡抓到的船位，不再重複扣點')}</label>
+        <div class="toolbar"><input id="optsLinkKey" class="mono" readonly placeholder="••••" style="flex:1;min-width:200px">
+          <button class="btn btn-sm" type="button" onclick="showLinkKey(this, false)">👁 ${L('Show', '顯示')}</button>
+          <button class="btn btn-sm" type="button" onclick="showLinkKey(this, true)">🔄 ${L('Regenerate', '重新產生')}</button></div></div>
     </div></div></div>
     <div class="section"><div class="section-header"><h3>📝 ${L('Daily progress report (DPR)', '每日報告 DPR')}</h3></div><div class="section-body"><div class="form-grid">
       <div class="fg full"><label>專案 Project</label><input id="st_dpr_project" value="${esc(st.dpr_project)}"></div>
@@ -4503,6 +4507,13 @@ async function testAis(btn) {
     out.innerHTML = '✅ ' + esc(L('Key OK', '金鑰有效')) + (rest !== '' ? ' · ' + esc(L('remaining: ', '剩餘：')) + esc(rest) : '') +
       ` <span class="mono" style="font-size:11px">${esc(JSON.stringify(d).slice(0, 200))}</span>`;
   } catch (e) { out.textContent = '❌ ' + e.message; }
+  btn.disabled = false;
+}
+async function showLinkKey(btn, regenerate) {
+  if (regenerate && !(await confirmBox(L('Regenerate the OPTS link key? OPTS stops reading positions from here until you paste the new key there.', '重新產生 OPTS 連結金鑰？要把新金鑰貼到 OPTS 之後，OPTS 才會再讀這裡的船位。'), L('Regenerate', '重新產生')))) return;
+  btn.disabled = true;
+  try { const d = await api('link.key', { regenerate: regenerate }); $('optsLinkKey').value = d.key; $('optsLinkKey').select(); }
+  catch (e) { toast('❌ ' + e.message, 'error'); }
   btn.disabled = false;
 }
 /** 後台廢棄物類別表的一列；存檔時組回「名稱, 密度, 有害／無害」一行一個 */

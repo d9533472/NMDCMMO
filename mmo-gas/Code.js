@@ -10,7 +10,7 @@
 // 角色：admin（全部，固定）＋後台自訂角色（Roles 表，勾選 PERMS 裡的功能）；預設 mmo（填報批次）、viewer（唯讀共用帳號）
 // ============================================================
 
-const VERSION = '1.10.7';
+const VERSION = '1.10.8';
 // 自動編號的批次從 10 號開始（1–9 號是年初作業，之後手動補登）
 const FIRST_AUTO_SHIFT_NO = 10;
 const ROOT_FOLDER_ID = '1uVkbv4tndRVERhrHmHUzaTvPlHaFV4em';
@@ -66,7 +66,7 @@ const DEFAULT_SETTINGS = {
   ais_api_key: '',
   pos_interval_min: '60',       // 儀表板自動更新船位（分鐘；0＝關閉），只更新 pos_vessels 勾選的船
   pos_vessels: '',              // 要自動更新船位的船 id（逗號分隔）；記錄軌跡中的船不受限
-  track_interval_min: '10',     // 記錄軌跡中的船：每幾分鐘抓一次
+  track_interval_min: '20',     // 記錄軌跡中的船：每幾分鐘抓一次
   weather_name: '',             // 儀表板海象地圖標題
   weather_points: '',           // 海象預報點：每行「名稱, 緯度, 經度」（空白＝用工區座標）
   weather_wave_limit: '1.5',
@@ -118,7 +118,7 @@ const ACTION_PERM = {
   'pos.fetch': 'shift.edit', 'pos.refresh': 'shift.edit', 'track.start': 'shift.edit', 'track.stop': 'shift.edit',
   'shift.reopen': 'shift.manage', 'shift.delete': 'shift.manage',
   'vessel.save': 'master', 'vessel.delete': 'master', 'vessel.refs': 'master', 'observer.save': 'master', 'observer.delete': 'master', 'item.save': 'master', 'item.delete': 'master',
-  'settings.save': 'settings', 'pos.test': 'settings', 'summary.rebuild': 'settings',
+  'settings.save': 'settings', 'pos.test': 'settings', 'summary.rebuild': 'settings', 'link.key': 'settings',
   'audit.list': 'audit',
   'env.file': 'env',
   'dpr.get': 'dpr', 'dpr.save': 'dpr.edit', 'dpr.delete': 'dpr.edit',
@@ -156,10 +156,10 @@ function visitHit_(p) {
 }
 function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 
-const PUBLIC = { 'ping': 1, 'visit.hit': 1, 'auth.status': 1, 'auth.setup': 1, 'auth.login': 1, 'data.rev': 1 };
-const NO_REV = { 'env.file': 1, 'dpr.get': 1, 'vessel.refs': 1, 'ping': 1, 'visit.hit': 1, 'auth.status': 1, 'auth.login': 1, 'auth.logout': 1, 'auth.changePassword': 1, 'data.load': 1, 'data.rev': 1,
+const PUBLIC = { 'ping': 1, 'visit.hit': 1, 'auth.status': 1, 'auth.setup': 1, 'auth.login': 1, 'data.rev': 1, 'ext.positions': 1 };
+const NO_REV = { 'ext.positions': 1, 'link.key': 1, 'env.file': 1, 'dpr.get': 1, 'vessel.refs': 1, 'ping': 1, 'visit.hit': 1, 'auth.status': 1, 'auth.login': 1, 'auth.logout': 1, 'auth.changePassword': 1, 'data.load': 1, 'data.rev': 1,
   'audit.list': 1, 'file.get': 1, 'shift.files': 1, 'pos.fetch': 1, 'pos.test': 1, 'pos.list': 1, 'reset.request': 1 };
-const AUDIT_SKIP = { 'env.file': 1, 'dpr.get': 1, 'vessel.refs': 1, 'ping': 1, 'visit.hit': 1, 'auth.status': 1, 'data.load': 1, 'data.rev': 1, 'audit.list': 1, 'file.get': 1, 'shift.files': 1, 'pos.list': 1 };
+const AUDIT_SKIP = { 'ext.positions': 1, 'env.file': 1, 'dpr.get': 1, 'vessel.refs': 1, 'ping': 1, 'visit.hit': 1, 'auth.status': 1, 'data.load': 1, 'data.rev': 1, 'audit.list': 1, 'file.get': 1, 'shift.files': 1, 'pos.list': 1 };
 // 這些寫入會改到批次資料 → 重建試算表「總表」
 const SUMMARY_ACTIONS = /^((shift|sv|pause|sighting|file)\.(save|delete|close|reopen|upload)|reset\.confirm)$/;
 
@@ -250,6 +250,8 @@ const ROUTES = {
   'pos.test': (u) => testPositionApi_(),
   'pos.refresh': (u, p) => refreshPositions_(p.vessel_id ? [p.vessel_id] : null, true),
   'pos.list': (u, p) => listPositions_(p),
+  'ext.positions': (u, p) => extPositions_(p),
+  'link.key': (u, p) => ({ key: optsLinkKey_(!!p.regenerate) }),
   'track.start': (u, p) => startTrack_(u, p),
   'track.stop': (u, p) => stopTrack_(u, p),
 
@@ -527,6 +529,16 @@ function ensureSchema_() {
         Repo.insert('UploadItems', { id: genId_(), kind: c[0], name_zh: c[1], name_en: c[2], required: 'TRUE', cond: c[3], active: 'TRUE', sort: String(list.length + 1), note: '' });
       }
       props.setProperty('v14_batch', '1');
+      bumpRev_();
+    }
+    // v1.10.8：記錄軌跡改成每 20 分鐘抓一次（省 API 點數）；後台改成其他值的不動，進行中的軌跡一起改
+    if (!props.getProperty('v1108_track20')) {
+      const cur = Repo.all('Settings').find(x => x.key === 'track_interval_min');
+      if (cur && String(cur.value) === '10') {
+        Repo.update('Settings', 'track_interval_min', { value: '20' });
+        Repo.all('Tracks').filter(t => !t.end && String(t.interval_min) === '10').forEach(t => Repo.update('Tracks', t.id, { interval_min: '20' }));
+      }
+      props.setProperty('v1108_track20', '1');
       bumpRev_();
     }
     // 只換一次工項清單：之後後台自己改的內容不會被蓋掉；舊批次的工項值保留不動
@@ -1404,7 +1416,7 @@ function recordPosition_(v, st) {
 function refreshPositions_(ids, force) {
   const st = settings_();
   if (!st.ais_api_url || !st.ais_api_key) { if (force) fail_('Vessel position API is not configured yet', 'NOT_CONFIGURED'); return { done: [] }; }
-  const posInt = Number(st.pos_interval_min), trkInt = Number(st.track_interval_min) || 10;
+  const posInt = Number(st.pos_interval_min), trkInt = Number(st.track_interval_min) || 20;
   const nowMs = Date.now(), sel = String(st.pos_vessels || '').split(',').filter(Boolean);
   // 沒指定船時（排程、全部更新）只抓勾選自動更新的船和記錄軌跡中的船
   const picked = v => ids ? ids.indexOf(v.id) >= 0 : bool_(v.tracking) || sel.indexOf(v.id) >= 0;
@@ -1420,6 +1432,34 @@ function refreshPositions_(ids, force) {
     const done = list.map(v => recordPosition_(v, st));
     return { done: done };
   });
+}
+// ============ OPTS 系統連結：OPTS 直接讀這裡已抓到的船位，同一艘船不用兩邊各扣一次點數 ============
+// 金鑰存在 Script Properties（OPTS_LINK_KEY），後台「船位 API」區塊顯示，貼到 OPTS 系統管理。
+function optsLinkKey_(regenerate) {
+  const props = PropertiesService.getScriptProperties();
+  let k = props.getProperty('OPTS_LINK_KEY');
+  if (!k || regenerate) {
+    k = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '').slice(0, 16);
+    props.setProperty('OPTS_LINK_KEY', k);
+  }
+  return k;
+}
+/** 只讀 Vessels.last_*，不會呼叫 AIS API；fetched＝最後一次成功查詢時間（OPTS 用來判斷資料夠不夠新） */
+function extPositions_(p) {
+  const k = PropertiesService.getScriptProperties().getProperty('OPTS_LINK_KEY');
+  if (!k || str_(p.key) !== k) fail_('Invalid OPTS link key', 'FORBIDDEN');
+  const want = (Array.isArray(p.mmsi) ? p.mmsi : []).map(m => str_(m).replace(/\D/g, '')).filter(Boolean);
+  const out = {};
+  Repo.all('Vessels').forEach(v => {
+    const m = str_(v.mmsi).replace(/\D/g, '');
+    if (!m || want.indexOf(m) < 0 || !bool_(v.active) || v.last_error || v.last_lat === '' || v.last_lon === '') return;
+    const lat = Number(v.last_lat), lon = Number(v.last_lon), num = x => x === '' || !isFinite(Number(x)) ? null : Number(x);
+    if (!isFinite(lat) || !isFinite(lon) || !v.last_fetch) return;
+    const prev = out[m];
+    const rec = { lat: lat, lon: lon, speed: num(v.last_speed), course: num(v.last_course), fix: tms_(v.last_fix) || null, fetched: tms_(v.last_fetch) || null };
+    if (!prev || (rec.fetched || 0) > (prev.fetched || 0)) out[m] = rec;
+  });
+  return { positions: out };
 }
 /** 時間觸發（setup 建立）：每 5 分鐘檢查哪些船到期要更新 */
 function positionTick() {
@@ -1446,7 +1486,7 @@ function startTrack_(u, p) {
   if (!st.ais_api_url || !st.ais_api_key) fail_('Vessel position API is not configured yet', 'NOT_CONFIGURED');
   const t = withLock_(() => {
     if (bool_(v.tracking)) fail_('This vessel is already recording a track');
-    const rec = { id: genId_(), vessel_id: v.id, vessel_name: v.name, mmsi: v.mmsi, start: nowIso_(), end: '', interval_min: String(Number(st.track_interval_min) || 10),
+    const rec = { id: genId_(), vessel_id: v.id, vessel_name: v.name, mmsi: v.mmsi, start: nowIso_(), end: '', interval_min: String(Number(st.track_interval_min) || 20),
       started_by: u.username, stopped_by: '', remark: str_(p.remark) };
     Repo.insert('Tracks', rec);
     Repo.update('Vessels', v.id, { tracking: 'TRUE', track_id: rec.id });
