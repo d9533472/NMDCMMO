@@ -2971,7 +2971,7 @@ function renderTracks() {
   const vs = S.vessels.filter(v => v.mmsi);
   if (!TQ.ids.length) TQ.ids = vs.filter(v => bool(v.active)).map(v => v.id);
   if (!TQ.from) { TQ.to = nowLocal(); TQ.from = new Date(tms(TQ.to) + 8 * 3600e3 - 24 * 3600e3).toISOString().slice(0, 16); }
-  const sessions = S.tracks.slice().sort((a, b) => b.start.localeCompare(a.start)).slice(0, 30);
+  const sessions = S.tracks.slice().sort((a, b) => b.start.localeCompare(a.start)).slice(0, 30), delOk = can('shift.manage');
   const batches = S.shifts.filter(x => svsOf(x.id).some(sv => sv.pre_start))
     .sort((a, b) => (b.date + b.shift_no).localeCompare(a.date + a.shift_no, undefined, { numeric: true }));
   $('content').innerHTML = `
@@ -2989,13 +2989,28 @@ function renderTracks() {
         <button class="btn btn-primary" onclick="tqLoad(this)">🔍 ${L('Load track', '查詢軌跡')}</button>
       </div></div></div>
     <div id="tqResult"></div>
-    <div class="section"><div class="section-header"><h3>⏺ ${L('Recorded track sessions', '軌跡記錄紀錄')}</h3><span class="small muted">${L('Click a row to select that period', '點一列即選取該時段')}</span></div>
-      ${sessions.length ? `<div class="table-wrap"><table class="tbl"><tr><th>${L('Vessel', '船舶')}</th><th>${L('Start', '開始')}</th><th>${L('End', '結束')}</th><th>${L('Duration', '時長')}</th><th>${L('Points', '筆數')}</th><th>${L('Interval', '間隔')}</th><th>${L('Last update', '最近一次更新')}</th><th>${L('By', '操作者')}</th></tr>
-        ${sessions.map(t => `<tr class="click" onclick="tqSession('${t.id}')"><td><b>${esc(t.vessel_name)}</b></td><td class="mono">${fmtT(t.start, true)}</td>
+    <div class="section"><div class="section-header"><h3>⏺ ${L('Recorded track sessions', '軌跡記錄紀錄')}</h3><span class="small muted">${L('Click a row to select that period', '點一列即選取該時段')}</span>
+      ${delOk && sessions.length ? `<button class="btn btn-sm btn-danger" id="tqDelBtn" disabled onclick="tqDelete(this)">🗑 ${L('Delete selected', '刪除選取')}</button>` : ''}</div>
+      ${sessions.length ? `<div class="table-wrap"><table class="tbl"><tr>${delOk ? `<th style="width:28px"><input type="checkbox" title="${L('Select all', '全選')}" onchange="document.querySelectorAll('.tqS:not(:disabled)').forEach(x => x.checked = this.checked); tqDelSync()"></th>` : ''}<th>${L('Vessel', '船舶')}</th><th>${L('Start', '開始')}</th><th>${L('End', '結束')}</th><th>${L('Duration', '時長')}</th><th>${L('Points', '筆數')}</th><th>${L('Interval', '間隔')}</th><th>${L('Last update', '最近一次更新')}</th><th>${L('By', '操作者')}</th></tr>
+        ${sessions.map(t => `<tr class="click" onclick="tqSession('${t.id}')">${delOk ? `<td onclick="event.stopPropagation()"><input type="checkbox" class="tqS" value="${t.id}" ${t.end ? '' : `disabled title="${L('Stop recording first', '請先停止記錄')}"`} onchange="tqDelSync()"></td>` : ''}<td><b>${esc(t.vessel_name)}</b></td><td class="mono">${fmtT(t.start, true)}</td>
           <td class="mono">${t.end ? fmtT(t.end, true) : `<span class="rec"></span>${L('Recording', '記錄中')}`}</td><td>${fmtDur(mins(t.start, t.end || nowLocal()))}</td>
           <td>${t.points === undefined ? '—' : esc(t.points) + L(' pts', ' 筆')}</td><td>${esc(t.interval_min)} min</td><td class="mono">${(() => { const v = S.vessels.find(x => x.id === t.vessel_id); return !t.end && v && v.last_fetch ? fmtT(v.last_fetch, true) : (t.end ? '—' : '—'); })()}</td><td class="small">${esc(t.started_by)}${t.stopped_by && t.stopped_by !== t.started_by ? ' / ' + esc(t.stopped_by) : ''}</td></tr>`).join('')}</table></div>`
         : `<div class="empty">${L('No track sessions yet — start one from the Dashboard.', '還沒有軌跡記錄，請在儀表板按「開始記錄軌跡」。')}</div>`}</div>`;
   if (TQ.data) tqRender();
+}
+function tqDelSync() {
+  const n = document.querySelectorAll('.tqS:checked').length, b = $('tqDelBtn');
+  if (b) { b.disabled = !n; b.innerHTML = '🗑 ' + L('Delete selected', '刪除選取') + (n ? ' (' + n + ')' : ''); }
+}
+// 刪除勾選的軌跡記錄＋該段記到的船位點（記錄中的不能選）
+async function tqDelete(btn) {
+  const ids = Array.from(document.querySelectorAll('.tqS:checked')).map(x => x.value);
+  if (!ids.length) return;
+  const ts = ids.map(id => S.tracks.find(x => x.id === id)).filter(Boolean), pts = ts.reduce((s, t) => s + (Number(t.points) || 0), 0);
+  const list = ts.map(t => esc(t.vessel_name) + ' · ' + fmtT(t.start, true)).join('<br>');
+  if (!(await confirmBox(L(`Delete ${ids.length} track session(s) and their ${pts} recorded position(s)? This cannot be undone.<br><br>`, `刪除 ${ids.length} 筆軌跡記錄及其 ${pts} 筆船位點？刪除後無法復原。<br><br>`) + `<span class="small">${list}</span>`,
+    L('Delete', '刪除'), true))) return;
+  mut('track.delete', { ids }, L('Track sessions deleted', '已刪除軌跡記錄'), btn).catch(() => {});
 }
 function tqRead() {
   TQ.ids = Array.from(document.querySelectorAll('.tqV:checked')).map(x => x.value);

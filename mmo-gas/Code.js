@@ -10,7 +10,7 @@
 // 角色：admin（全部，固定）＋後台自訂角色（Roles 表，勾選 PERMS 裡的功能）；預設 mmo（填報批次）、viewer（唯讀共用帳號）
 // ============================================================
 
-const VERSION = '1.10.10';
+const VERSION = '1.10.11';
 // 自動編號的批次從 10 號開始（1–9 號是年初作業，之後手動補登）
 const FIRST_AUTO_SHIFT_NO = 10;
 const ROOT_FOLDER_ID = '1uVkbv4tndRVERhrHmHUzaTvPlHaFV4em';
@@ -116,7 +116,7 @@ const ROLE_SEED = [
 const ACTION_PERM = {
   'shift.save': 'shift.edit', 'shift.close': 'shift.close', 'sv.save': 'shift.edit', 'pause.save': 'shift.edit', 'pause.delete': 'shift.edit',
   'sighting.save': 'shift.edit', 'sighting.delete': 'shift.edit', 'file.upload': 'shift.edit', 'file.delete': 'shift.edit',
-  'pos.fetch': 'shift.edit', 'pos.refresh': 'shift.edit', 'track.start': 'shift.edit', 'track.stop': 'shift.edit',
+  'pos.fetch': 'shift.edit', 'pos.refresh': 'shift.edit', 'track.start': 'shift.edit', 'track.stop': 'shift.edit', 'track.delete': 'shift.manage',
   'shift.reopen': 'shift.manage', 'shift.delete': 'shift.manage',
   'vessel.save': 'master', 'vessel.delete': 'master', 'vessel.refs': 'master', 'observer.save': 'master', 'observer.delete': 'master', 'item.save': 'master', 'item.delete': 'master',
   'settings.save': 'settings', 'pos.test': 'settings', 'summary.rebuild': 'settings', 'link.key': 'settings',
@@ -256,6 +256,7 @@ const ROUTES = {
   'link.key': (u, p) => ({ key: optsLinkKey_(!!p.regenerate) }),
   'track.start': (u, p) => startTrack_(u, p),
   'track.stop': (u, p) => stopTrack_(u, p),
+  'track.delete': (u, p) => deleteTracks_(u, p),
 
   'vessel.save': (u, p) => saveMaster_('Vessels', p, ['name','kind','mmsi','imo','type','operator','remark','active','sort',
     'charter_start','charter_end','fuel_type','env_report','charters'], ['name','kind']),
@@ -1535,6 +1536,32 @@ function stopTrack_(u, p) {
     if (t) Repo.update('Tracks', t.id, { end: nowIso_(), stopped_by: u.username });
     Repo.update('Vessels', v.id, { tracking: 'FALSE', track_id: '' });
     return { id: t ? t.id : '', name: v.name };
+  });
+}
+/** 刪除選取的軌跡記錄（記錄中的要先停止），一併刪掉該段記到的船位點 */
+function deleteTracks_(u, p) {
+  const ids = (Array.isArray(p.ids) ? p.ids : [p.id]).map(String).filter(Boolean);
+  if (!ids.length) fail_('Select at least one track session');
+  return withLock_(() => {
+    const busy = Repo.all('Vessels').filter(v => bool_(v.tracking) && ids.indexOf(String(v.track_id)) >= 0);
+    if (busy.length) fail_('Stop recording first: ' + busy.map(v => v.name).join(', '));
+    const set = {};
+    ids.forEach(id => { set[id] = 1; });
+    const n = Repo.removeWhere('Tracks', t => set[t.id]);
+    // 船位點：整張讀出、過濾後寫回（逐列 deleteRow 太慢）
+    const sh = posSheet_(), last = sh.getLastRow(), col = POS_HEAD.indexOf('track_id');
+    let pts = 0;
+    if (last > 1) {
+      const w = sh.getLastColumn(), rows = sh.getRange(2, 1, last - 1, w).getValues();
+      const keep = rows.filter(r => !set[String(r[col])]);
+      pts = rows.length - keep.length;
+      if (pts) {
+        sh.getRange(2, 1, rows.length, w).clearContent();
+        if (keep.length) sh.getRange(2, 1, keep.length, w).setValues(keep);
+      }
+    }
+    console.log('track.delete by ' + u.username + ': ' + ids.join(',') + ' sessions=' + n + ' points=' + pts);
+    return { sessions: n, points: pts };
   });
 }
 function fetchPosition_(p) {
