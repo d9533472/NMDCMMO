@@ -10,7 +10,7 @@
 // 角色：admin（全部，固定）＋後台自訂角色（Roles 表，勾選 PERMS 裡的功能）；預設 mmo（填報批次）、viewer（唯讀共用帳號）
 // ============================================================
 
-const VERSION = '1.10.9';
+const VERSION = '1.10.10';
 // 自動編號的批次從 10 號開始（1–9 號是年初作業，之後手動補登）
 const FIRST_AUTO_SHIFT_NO = 10;
 const ROOT_FOLDER_ID = '1uVkbv4tndRVERhrHmHUzaTvPlHaFV4em';
@@ -157,8 +157,8 @@ function visitHit_(p) {
 }
 function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 
-const PUBLIC = { 'ping': 1, 'visit.hit': 1, 'auth.status': 1, 'auth.setup': 1, 'auth.login': 1, 'data.rev': 1, 'ext.positions': 1 };
-const NO_REV = { 'ext.positions': 1, 'link.key': 1, 'env.file': 1, 'dpr.get': 1, 'vessel.refs': 1, 'ping': 1, 'visit.hit': 1, 'auth.status': 1, 'auth.login': 1, 'auth.logout': 1, 'auth.changePassword': 1, 'data.load': 1, 'data.rev': 1,
+const PUBLIC = { 'ping': 1, 'visit.hit': 1, 'auth.status': 1, 'auth.setup': 1, 'auth.login': 1, 'auth.guest': 1, 'data.rev': 1, 'ext.positions': 1 };
+const NO_REV = { 'ext.positions': 1, 'link.key': 1, 'env.file': 1, 'dpr.get': 1, 'vessel.refs': 1, 'ping': 1, 'visit.hit': 1, 'auth.status': 1, 'auth.login': 1, 'auth.guest': 1, 'auth.logout': 1, 'auth.changePassword': 1, 'data.load': 1, 'data.rev': 1,
   'audit.list': 1, 'file.get': 1, 'shift.files': 1, 'pos.fetch': 1, 'pos.test': 1, 'pos.list': 1, 'reset.request': 1 };
 const AUDIT_SKIP = { 'ext.positions': 1, 'env.file': 1, 'dpr.get': 1, 'vessel.refs': 1, 'ping': 1, 'visit.hit': 1, 'auth.status': 1, 'data.load': 1, 'data.rev': 1, 'audit.list': 1, 'file.get': 1, 'shift.files': 1, 'pos.list': 1 };
 // 這些寫入會改到批次資料 → 重建試算表「總表」
@@ -226,7 +226,8 @@ function handle_(req) {
 const ROUTES = {
   'ping': () => ({ version: VERSION, time: nowIso_() }),
   'visit.hit': (u, p) => visitHit_(p),
-  'auth.status': () => ({ needsSetup: Repo.all('Users').length === 0, project: settings_().project_name }),
+  'auth.status': () => ({ needsSetup: Repo.all('Users').length === 0, project: settings_().project_name, guest: guestOn_() }),
+  'auth.guest': () => authGuest_(),
   'auth.setup': (u, p) => authSetup_(p),
   'auth.login': (u, p) => authLogin_(p),
   'auth.logout': (u) => authLogout_(u),
@@ -706,6 +707,24 @@ function authLogin_(p) {
   Repo.update('Users', u.id, { last_login: nowIso_() });
   const pu = publicUser_(u);
   return { token: newSession_(u), user: pu, data: pu.must_change ? null : loadData_(u) };
+}
+// 訪客進入：免密碼，用共用帳號 guest（訪客唯讀角色）登入；第一次按自動建立。後台把 guest 帳號停用＝關閉訪客進入
+const GUEST_USER = 'guest';
+function guestUser_() { return Repo.all('Users').find(x => str_(x.username).toLowerCase() === GUEST_USER); }
+function guestOn_() { const g = guestUser_(); return !g || (bool_(g.active) && g.role === 'viewer'); }
+function authGuest_() {
+  return withLock_(() => {
+    let u = guestUser_();
+    if (!u) {
+      const salt = Utilities.getUuid();
+      u = { id: genId_(), username: GUEST_USER, name: '訪客', email: '', role: 'viewer', password_salt: salt, password_hash: hash_(Utilities.getUuid(), salt),
+        active: 'TRUE', must_change: 'FALSE', created_at: nowIso_(), updated_at: nowIso_() };
+      Repo.insert('Users', u);
+    }
+    if (!bool_(u.active) || u.role !== 'viewer') fail_('Guest access is disabled', 'LOGIN');
+    Repo.update('Users', u.id, { last_login: nowIso_() });
+    return { token: newSession_(u), user: publicUser_(u), data: loadData_(u) };
+  });
 }
 function authLogout_(u) {
   CacheService.getScriptCache().remove('s_' + u.token);

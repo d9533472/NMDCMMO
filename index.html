@@ -861,7 +861,7 @@ async function pendLeaveOk() {
 }
 const ERR_ZH = {
   'Wrong username or password': '帳號或密碼錯誤', 'Please log in': '請先登入', 'Session expired, please log in again': '登入逾時，請重新登入',
-  'Account disabled': '帳號已停用', 'Permission denied': '權限不足', 'Guest account is read-only': '訪客帳號僅供檢視',
+  'Account disabled': '帳號已停用', 'Permission denied': '權限不足', 'Guest account is read-only': '訪客帳號僅供檢視', 'Guest access is disabled': '訪客進入已關閉',
   'Password must be at least 6 characters': '密碼至少 6 個字元', 'Current password is wrong': '目前密碼錯誤',
   'Date is required': '請填日期', 'Select at least one MMO vessel': '請至少選一艘 MMO 船', 'Username already exists': '帳號已存在',
   'This batch is closed — ask an Admin to reopen it': '此批次已結案，請管理員重新開啟後再修改',
@@ -1002,7 +1002,8 @@ function authView(which, msg) {
     b.innerHTML = `<h2>${L('Sign in', '登入')}</h2><p>${L('Use the account created by your administrator.', '請使用管理員建立的帳號登入。')}</p>
       <div class="fg"><label>${L('Username or email', '帳號或 Email')}</label><input id="liUser" autocomplete="username"></div>
       <div class="fg"><label>${L('Password', '密碼')}</label><input id="liPass" type="password" autocomplete="current-password"></div>
-      <button class="btn btn-primary" id="liBtn" onclick="doLogin()">${L('Sign in', '登入')}</button><div class="auth-err" id="liErr">${esc(msg || '')}</div>`;
+      <button class="btn btn-primary" id="liBtn" onclick="doLogin()">${L('Sign in', '登入')}</button>
+      <button class="btn w" id="liGuest" style="margin-top:8px" onclick="doGuest()">👀 ${L('Enter as guest (view only)', '以訪客進入（僅供檢視）')}</button><div class="auth-err" id="liErr">${esc(msg || '')}</div>`;
     $('liPass').onkeydown = e => { if (e.key === 'Enter') doLogin(); };
     setTimeout(() => $('liUser').focus(), 30);
   }
@@ -1056,7 +1057,7 @@ async function boot() {
     if (TOKEN) { authView('login', L('Could not reach the server. Please reload.', '無法連線到伺服器，請重新整理頁面。')); return; }
   }
   authView('login');
-  api('auth.status').then(st => { if (st.needsSetup && !TOKEN) authView('setup'); }).catch(e => { const x = $('liErr'); if (x) x.textContent = e.message; });
+  api('auth.status').then(st => { if (st.needsSetup && !TOKEN) authView('setup'); else if (st.guest === false && $('liGuest')) $('liGuest').remove(); }).catch(e => { const x = $('liErr'); if (x) x.textContent = e.message; });
 }
 async function doLogin() {
   const err = $('liErr'); err.textContent = '';
@@ -1070,6 +1071,14 @@ async function doLogin() {
     S = r.data; LAST_REV = S.rev; enterApp();
   } catch (e) { err.textContent = e.message; }
   finally { const b = $('liBtn'); if (b) b.disabled = false; }
+}
+async function doGuest() {
+  const err = $('liErr'), b = $('liGuest'); err.textContent = '';
+  b.disabled = true;
+  try {
+    const r = await api('auth.guest');
+    setToken(r.token); S = r.data; LAST_REV = S.rev; enterApp();
+  } catch (e) { err.textContent = e.message; b.disabled = false; }
 }
 async function doSetup(btn) {
   btn.disabled = true;
