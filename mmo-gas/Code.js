@@ -10,7 +10,7 @@
 // 角色：admin（全部，固定）＋後台自訂角色（Roles 表，勾選 PERMS 裡的功能）；預設 mmo（填報批次）、viewer（唯讀共用帳號）
 // ============================================================
 
-const VERSION = '1.10.8';
+const VERSION = '1.10.9';
 // 自動編號的批次從 10 號開始（1–9 號是年初作業，之後手動補登）
 const FIRST_AUTO_SHIFT_NO = 10;
 const ROOT_FOLDER_ID = '1uVkbv4tndRVERhrHmHUzaTvPlHaFV4em';
@@ -23,7 +23,7 @@ const SCHEMAS = {
   Settings: ['key','value'],
   Vessels: ['id','name','kind','mmsi','imo','type','operator','remark','active','sort','created_at','updated_at',
     'last_lat','last_lon','last_fix','last_speed','last_course','last_fetch','last_error','tracking','track_id',
-    'charter_start','charter_end','fuel_type','env_report'],
+    'charter_start','charter_end','fuel_type','env_report','charters'],
   Tracks: ['id','vessel_id','vessel_name','mmsi','start','end','interval_min','started_by','stopped_by','remark'],
   Observers: ['id','name','role','company','phone','cert_no','remark','active','created_at','updated_at'],
   UploadItems: ['id','kind','name_zh','name_en','required','cond','active','sort','note'],
@@ -97,7 +97,8 @@ const ITEM_SEED = [
   ['doc', 'PAM 偵測紀錄表', 'PAM detection record', 'sighting'],
   ['doc', '工具箱紀錄', 'Toolbox talk record', 'always'],
   ['doc', '目擊紀錄表', 'Sighting record', 'sighting'],
-  ['doc', '作業紀錄表', 'Operation log', 'always'],
+  ['doc', '鯨豚觀察員作業紀錄表', 'MMO operation log', 'always'],
+  ['doc', '被動聲學監測記錄表', 'PAM monitoring log', 'pam'],
   ['doc', '施工紀錄表', 'Construction log', 'always'],
   ['photo', '鯨豚觀察員監測照片', 'MMO monitoring photos', 'always', MMO_PHOTO_NOTE],
   ['photo', '被動聲學監測照片', 'PAM monitoring photos', 'pam'],
@@ -256,7 +257,7 @@ const ROUTES = {
   'track.stop': (u, p) => stopTrack_(u, p),
 
   'vessel.save': (u, p) => saveMaster_('Vessels', p, ['name','kind','mmsi','imo','type','operator','remark','active','sort',
-    'charter_start','charter_end','fuel_type','env_report'], ['name','kind']),
+    'charter_start','charter_end','fuel_type','env_report','charters'], ['name','kind']),
   'vessel.delete': (u, p) => p.cascade ? deleteVesselCascade_(u, p.id) : deleteMaster_('Vessels', p.id),
   'vessel.refs': (u, p) => vesselRefs_(p.id),
   'observer.save': (u, p) => saveMaster_('Observers', p, ['name','role','company','phone','cert_no','remark','active'], ['name']),
@@ -483,6 +484,18 @@ function ensureSchema_() {
         Repo.insert('Roles', { id: 'crew', name: '船員（只填每日報告）', perms: 'dpr,dpr.edit', sort: String(rs.reduce((m, r) => Math.max(m, Number(r.sort) || 0), 0) + 1), updated_at: nowIso_() });
       }
       props.setProperty('v190_dpr', '1');
+      bumpRev_();
+    }
+    // v1.10.9：作業紀錄表分成「鯨豚觀察員作業紀錄表」（沿用原項目，已上傳的檔案不動）＋「被動聲學監測記錄表」（船上有 PAMO 才要傳）
+    if (!props.getProperty('v1109_oplog')) {
+      const list = Repo.all('UploadItems'), old = list.find(i => i.name_zh === '作業紀錄表');
+      if (old) Repo.update('UploadItems', old.id, { name_zh: '鯨豚觀察員作業紀錄表', name_en: 'MMO operation log' });
+      if (!list.some(i => i.name_zh === '被動聲學監測記錄表')) {
+        const after = old ? Number(old.sort) || 0 : list.length;
+        list.filter(i => (Number(i.sort) || 0) > after).forEach(i => Repo.update('UploadItems', i.id, { sort: String(Number(i.sort) + 1) }));
+        Repo.insert('UploadItems', { id: genId_(), kind: 'doc', name_zh: '被動聲學監測記錄表', name_en: 'PAM monitoring log', required: 'TRUE', cond: 'pam', active: 'TRUE', sort: String(after + 1), note: '' });
+      }
+      props.setProperty('v1109_oplog', '1');
       bumpRev_();
     }
     // v1.10.7：被動聲學監測照片改成船上有 PAMO 才要傳（後台改過的不動）
