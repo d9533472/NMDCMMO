@@ -438,10 +438,11 @@ body.has-pend #content{padding-bottom:96px}
 .dp-t td.dp-rm{height:34px;vertical-align:top}
 .dp-sig td{height:30px;width:50%}
 /* 儀表板第一列 */
-.dash-top{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:16px;align-items:stretch;margin-bottom:16px}
-.dash-top>div{min-width:0;display:flex;flex-direction:column}
-.dash-top .section,.dash-top .wxc,.dash-top .wx-empty{margin-bottom:0;flex:1}
-#dashWeather{flex:1;display:flex;flex-direction:column}
+/* 儀表板：左欄依序往下（統計、暫停、作業船、船位、目擊、缺件），右欄天氣海象 */
+.dash-cols{display:grid;grid-template-columns:minmax(0,6fr) minmax(0,5fr);gap:16px;align-items:start}
+.dash-cols>div{min-width:0}
+.dash-wx .wxc,.dash-wx .wx-empty{margin-bottom:0}
+.dash-cols .stat-grid{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
 .vp-list{display:flex;flex-direction:column}
 .vp{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;padding:11px 14px;border-bottom:1px solid var(--border)}
 .vp:last-child{border-bottom:0}
@@ -452,7 +453,7 @@ body.has-pend #content{padding-bottom:96px}
 .vp-trk{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;font-size:12px;background:var(--danger-bg);color:#a11d1d;border-radius:8px;padding:6px 10px}
 .vp-trk b{font-weight:700}
 .vp-warn{grid-column:1/-1;font-size:12px;color:var(--warn);background:var(--warn-bg);border-radius:8px;padding:6px 10px;line-height:1.5}
-@media (max-width:1100px){.dash-top{grid-template-columns:1fr}}
+@media (max-width:1100px){.dash-cols{grid-template-columns:1fr}.dash-wx{order:-1}}
 @media (max-width:900px){
   .sidebar{transform:translateX(-100%)}
   body.nav-open .sidebar{transform:none}
@@ -1331,12 +1332,15 @@ function wxStats(d, c, win) {
 }
 function wxTone(hs, c) { return hs === null || hs === undefined ? 'na' : hs >= c.wave ? 'bad' : hs >= c.wave * 0.8 ? 'warn' : 'ok'; }
 let L_ = window.LEAFLET || null;   // Leaflet（window.L 會跟翻譯函式 L() 撞名，所以載入時另存一份）
-// 底圖：Esri 海洋圖只有到 z10 的圖資（再放大會被拉伸變糊），所以 z≤10 用海洋圖、z11 以上自動換成 CARTO Voyager（高解析、支援 Retina）
+// 底圖：Esri 海洋圖只有到 z10 的圖資（再放大會被拉伸變糊），所以低縮放用海洋圖、再放大自動換成 CARTO Voyager（高解析、支援 Retina）
+// 高解析螢幕（Windows 125%/150% 縮放、手機）：Esri 圖磚改抓下一級、以半尺寸顯示（detectRetina）才不會糊；
+// 這樣海洋圖最多只到 z9（z10 的下一級沒有圖資），z10 起改由 CARTO 接手
 const ESRI_OCEAN = n => 'https://server.arcgisonline.com/ArcGIS/rest/services/Ocean/' + n + '/MapServer/tile/{z}/{y}/{x}';
 function seaLayers(ref) {
-  const ls = [L_.tileLayer(ESRI_OCEAN('World_Ocean_Base'), { maxZoom: 10, attribution: 'Esri, GEBCO, NOAA' })];
-  if (ref !== false) ls.push(L_.tileLayer(ESRI_OCEAN('World_Ocean_Reference'), { maxZoom: 10 }));
-  ls.push(L_.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { minZoom: 11, maxZoom: 19, subdomains: 'abcd', attribution: '© OpenStreetMap © CARTO' }));
+  const hd = L_.Browser.retina;
+  const ls = [L_.tileLayer(ESRI_OCEAN('World_Ocean_Base'), { maxZoom: 10, detectRetina: true, attribution: 'Esri, GEBCO, NOAA' })];
+  if (ref !== false) ls.push(L_.tileLayer(ESRI_OCEAN('World_Ocean_Reference'), { maxZoom: 10, detectRetina: true }));
+  ls.push(L_.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { minZoom: hd ? 10 : 11, maxZoom: 19, subdomains: 'abcd', attribution: '© OpenStreetMap © CARTO' }));
   return ls;
 }
 function seaTiles(map, ref) { return seaLayers(ref).map(l => l.addTo(map)); }
@@ -1868,7 +1872,7 @@ function renderDashboard() {
     </div>`;
   };
   const recent = S.sightings.slice().sort((a, b) => b.time.localeCompare(a.time)).slice(0, 8);
-  $('content').innerHTML = `
+  $('content').innerHTML = `<div class="dash-cols"><div class="dash-main">
     <div class="stat-grid">
       <div class="stat blue"><div class="v">${open.length}</div><div class="l">${L('Open batches', '進行中批次')}</div></div>
       <div class="stat green"><div class="v">${working}</div><div class="l">${L('Vessels observing', '實際觀測中船舶')}</div></div>
@@ -1880,8 +1884,8 @@ function renderDashboard() {
     <div class="section-header" style="padding:0 0 10px;border:0;background:none"><h3>${L('Active MMO vessels', '作業中 MMO 船')}</h3>
       <button class="btn btn-green w" onclick="shiftModal()">＋ ${L('New batch', '新增批次')}</button></div>
     ${active.length ? `<div class="vgrid">${active.map(card).join('')}</div>` : `<div class="section"><div class="empty">${L('No active batches. Create a batch to start recording.', '目前沒有作業中的批次，請先新增批次。')}</div></div>`}
-    <div class="dash-top"><div class="dash-left">${vesselPosSection()}</div><div class="dash-right"><div id="dashWeather"></div></div></div>
-    <div class="grid-2">
+    ${vesselPosSection()}
+    <div>
       <div class="section"><div class="section-header"><h3>🐬 ${L('Latest sightings', '最新目擊紀錄')}</h3><button class="btn btn-sm" onclick="go('sightings')">${L('All', '全部')} →</button></div>
         ${recent.length ? `<div class="table-wrap"><table class="tbl"><tr><th>${L('Time', '時間')}</th><th>${L('Vessel', '船')}</th><th>${L('Species', '物種')}</th><th>${L('Count', '數量')}</th><th>${L('Distance', '距離')}</th></tr>
           ${recent.map(x => { const sv = S.svs.find(v => v.id === x.sv_id) || {}; return `<tr class="click" onclick="go('shift','${x.shift_id}','${x.sv_id}')"><td class="mono">${fmtT(x.time, true)}</td><td>${esc(sv.vessel_name || '')}</td><td>${esc(biName(x.species))}</td><td>${esc(x.count)}</td><td>${x.min_distance_m ? esc(x.min_distance_m) + ' m' : '—'} ${bool(x.in_alert_zone) ? `<span class="tag red">${L('Alert zone', '警戒區')}</span>` : ''}</td></tr>`; }).join('')}</table></div>`
@@ -1891,7 +1895,8 @@ function renderDashboard() {
           ${missing.map(sv => { const s = shiftOf(sv.shift_id); return `<tr class="click" onclick="go('shift','${s.id}','${sv.id}')"><td class="mono" style="white-space:nowrap">${esc(s.date)} #${esc(s.shift_no)}</td><td><b>${esc(sv.vessel_name)}</b></td><td><span class="tag amber">${L('Missing', '缺')} ${sv.checks.missing.length}</span> <span class="small muted">${esc(sv.checks.missing.map(m => L(m.en, m.zh)).join('、'))}</span></td></tr>`; }).join('')}
           ${warned.map(sv => { const s = shiftOf(sv.shift_id); return `<tr class="click" onclick="go('shift','${s.id}','${sv.id}')"><td class="mono" style="white-space:nowrap">${esc(s.date)} #${esc(s.shift_no)}</td><td><b>${esc(sv.vessel_name)}</b></td><td><span class="tag red">⚠</span> <span class="small">${esc(warnList(sv.checks).join('；'))}</span></td></tr>`; }).join('')}
         </table></div>` : `<div class="empty">✅ ${L('Everything is complete', '目前沒有缺件或規則提醒')}</div>`}</div>
-    </div>`;
+    </div>
+    </div><div class="dash-wx"><div id="dashWeather"></div></div></div>`;
   WX.vfit = false;
   renderWeather();
 }
