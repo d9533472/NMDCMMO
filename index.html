@@ -1335,6 +1335,21 @@ function wxStats(d, c, win) {
 }
 function wxTone(hs, c) { return hs === null || hs === undefined ? 'na' : hs >= c.wave ? 'bad' : hs >= c.wave * 0.8 ? 'warn' : 'ok'; }
 let L_ = window.LEAFLET || null;   // Leaflet（window.L 會跟翻譯函式 L() 撞名，所以載入時另存一份）
+// 比例尺：所有地圖左下角自動加上公制＋海浬（Leaflet 內建的英制欄改成 nm）；離屏截圖用的地圖（attributionControl:false）不加
+if (L_) {
+  const NmScale = L_.Control.Scale.extend({
+    _updateImperial(maxMeters) {
+      const maxNm = maxMeters / 1852;
+      let k = 1;
+      while (maxNm * k < 1) k *= 10;
+      const n = this._getRoundNum(maxNm * k) / k;
+      this._updateScale(this._iScale, n + ' nm', n / maxNm);
+    }
+  });
+  L_.Map.addInitHook(function () {
+    if (this.options.attributionControl !== false) new NmScale({ position: 'bottomleft', maxWidth: 120 }).addTo(this);
+  });
+}
 // 底圖：Esri 海洋圖只有到 z10 的圖資（再放大會被拉伸變糊），所以低縮放用海洋圖、再放大自動換成 CARTO Voyager（高解析、支援 Retina）
 // 高解析螢幕（Windows 125%/150% 縮放、手機）：Esri 圖磚改抓下一級、以半尺寸顯示（detectRetina）才不會糊；
 // 這樣海洋圖最多只到 z9（z10 的下一級沒有圖資），z10 起改由 CARTO 接手
