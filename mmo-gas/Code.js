@@ -10,7 +10,7 @@
 // 角色：admin（全部，固定）＋後台自訂角色（Roles 表，勾選 PERMS 裡的功能）；預設 mmo（填報批次）、viewer（唯讀共用帳號）
 // ============================================================
 
-const VERSION = '1.10.11';
+const VERSION = '1.10.12';
 // 自動編號的批次從 10 號開始（1–9 號是年初作業，之後手動補登）
 const FIRST_AUTO_SHIFT_NO = 10;
 const ROOT_FOLDER_ID = '1uVkbv4tndRVERhrHmHUzaTvPlHaFV4em';
@@ -69,6 +69,7 @@ const DEFAULT_SETTINGS = {
   track_interval_min: '20',     // 記錄軌跡中的船：每幾分鐘抓一次
   weather_name: '',             // 儀表板海象地圖標題
   weather_points: '',           // 海象預報點：每行「名稱, 緯度, 經度」（空白＝用工區座標）
+  google_maps_key: '',          // Google Map Tiles API 金鑰（前端直接用，需在 Google Cloud 限制網域；空白＝用免費底圖）
   weather_wave_limit: '1.5',
   weather_wind_limit: '25',
   // 環保：燃料每行「名稱, 密度 kg/L, CO₂ 排放係數 t/t 燃料」（係數依 IMO MEPC.308(73)）

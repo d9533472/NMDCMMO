@@ -439,10 +439,17 @@ body.has-pend #content{padding-bottom:96px}
 .dp-sig td{height:30px;width:50%}
 /* 儀表板第一列 */
 /* 儀表板：左欄依序往下（統計、暫停、作業船、船位、目擊、缺件），右欄天氣海象 */
-.dash-cols{display:grid;grid-template-columns:minmax(0,6fr) minmax(0,5fr);gap:16px;align-items:start}
-.dash-cols>div{min-width:0}
-.dash-wx .wxc,.dash-wx .wx-empty{margin-bottom:0}
-.dash-cols .stat-grid{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
+.dash-top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:stretch;margin-bottom:16px}
+.dash-top>div{min-width:0;display:flex;flex-direction:column}
+.dash-top .section,.dash-top .wxc,.dash-top .wx-empty{margin-bottom:0;flex:1}
+#dashWeather{flex:1;display:flex;flex-direction:column}
+.dash-top.wx-wide .dash-right{grid-column:1/-1;order:-1}
+.dash-top.wx-wide .dash-left{grid-column:1/-1}
+.dash-top.vp-hide .dash-left{display:none}
+.dash-top.vp-hide .dash-right{grid-column:1/-1}
+.dash-top.vp-hide .wxc-wide{display:none}
+#vpShowBar{display:none;margin-bottom:10px}
+.vp-hidden-on #vpShowBar{display:block}
 .vp-list{display:flex;flex-direction:column}
 .vp{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;padding:11px 14px;border-bottom:1px solid var(--border)}
 .vp:last-child{border-bottom:0}
@@ -453,7 +460,7 @@ body.has-pend #content{padding-bottom:96px}
 .vp-trk{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;font-size:12px;background:var(--danger-bg);color:#a11d1d;border-radius:8px;padding:6px 10px}
 .vp-trk b{font-weight:700}
 .vp-warn{grid-column:1/-1;font-size:12px;color:var(--warn);background:var(--warn-bg);border-radius:8px;padding:6px 10px;line-height:1.5}
-@media (max-width:1100px){.dash-cols{grid-template-columns:1fr}.dash-wx{order:-1}}
+@media (max-width:1100px){.dash-top{grid-template-columns:1fr}.dash-top .dash-left,.dash-top .dash-right{grid-column:auto}.wxc-wide{display:none}}
 @media (max-width:900px){
   .sidebar{transform:translateX(-100%)}
   body.nav-open .sidebar{transform:none}
@@ -1336,14 +1343,45 @@ let L_ = window.LEAFLET || null;   // Leaflet（window.L 會跟翻譯函式 L() 
 // 高解析螢幕（Windows 125%/150% 縮放、手機）：Esri 圖磚改抓下一級、以半尺寸顯示（detectRetina）才不會糊；
 // 這樣海洋圖最多只到 z9（z10 的下一級沒有圖資），z10 起改由 CARTO 接手
 const ESRI_OCEAN = n => 'https://server.arcgisonline.com/ArcGIS/rest/services/Ocean/' + n + '/MapServer/tile/{z}/{y}/{x}';
-function seaLayers(ref) {
+// Google 底圖：後台填了 Map Tiles API 金鑰才用（官方 API，先建 session 再抓圖磚）；沒填或失敗就用 Esri／CARTO
+const GMAP = { key: '', sess: null, pending: null, err: '' };
+function gmapKey() { return String((S.settings && S.settings.google_maps_key) || '').trim(); }
+function gmapSession() {
+  const key = gmapKey();
+  if (!key) return Promise.resolve(null);
+  if (GMAP.key !== key) { GMAP.key = key; GMAP.sess = null; GMAP.pending = null; GMAP.err = ''; }
+  if (GMAP.sess && GMAP.sess.exp > Date.now() + 3600e3) return Promise.resolve(GMAP.sess.id);
+  if (GMAP.err) return Promise.resolve(null);
+  return GMAP.pending || (GMAP.pending = fetch('https://tile.googleapis.com/v1/createSession?key=' + encodeURIComponent(key), {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mapType: 'roadmap', language: LANG === 'zh' ? 'zh-TW' : 'en-US', region: 'TW', scale: 'scaleFactor2x', highDpi: true })
+  }).then(r => r.json()).then(j => {
+    if (!j.session) throw new Error((j.error && j.error.message) || 'no session');
+    GMAP.sess = { id: j.session, exp: Number(j.expiry) * 1000 || Date.now() + 86400e3 };
+    return j.session;
+  }).catch(e => { GMAP.err = e.message; console.warn('Google Maps:', e.message); return null; })
+    .finally(() => { GMAP.pending = null; }));
+}
+function seaLayers(ref, free) {
+  if (!free && gmapKey() && GMAP.sess) return [L_.tileLayer('https://tile.googleapis.com/v1/2dtiles/{z}/{x}/{y}?session=' + GMAP.sess.id + '&key=' + encodeURIComponent(GMAP.key),
+    { maxZoom: 20, attribution: 'Map data ©' + new Date().getFullYear() + ' Google' })];
   const hd = L_.Browser.retina;
   const ls = [L_.tileLayer(ESRI_OCEAN('World_Ocean_Base'), { maxZoom: 10, detectRetina: true, attribution: 'Esri, GEBCO, NOAA' })];
   if (ref !== false) ls.push(L_.tileLayer(ESRI_OCEAN('World_Ocean_Reference'), { maxZoom: 10, detectRetina: true }));
   ls.push(L_.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { minZoom: hd ? 10 : 11, maxZoom: 19, subdomains: 'abcd', attribution: '© OpenStreetMap © CARTO' }));
   return ls;
 }
-function seaTiles(map, ref) { return seaLayers(ref).map(l => l.addTo(map)); }
+function seaTiles(map, ref) {
+  const add = ls => ls.map(l => l.addTo(map));
+  if (!gmapKey() || GMAP.sess) return add(seaLayers(ref));
+  const fb = add(seaLayers(ref, true));   // Google session 還沒好：先顯示免費底圖，好了再換
+  gmapSession().then(id => {
+    if (!id || !map.getContainer().isConnected) return;
+    fb.forEach(l => map.removeLayer(l));
+    add(seaLayers(ref)).forEach(l => l.bringToBack());
+  });
+  return fb;
+}
 function wxPin(hs, c) {
   return L_.divIcon({ className: '', iconSize: null, html: `<div class="wx-pin ${wxTone(hs, c)}">${wxNum(hs, 1)}</div>` });
 }
@@ -1472,6 +1510,7 @@ function renderWeather() {
   if (WX.built !== buildKey || !document.getElementById('wxMap')) {
     if (WX.map) { WX.map.remove(); WX.map = null; }
     el.innerHTML = `<div class="wxc"><div class="wxc-head"><h3 class="notr" id="wxTitle"></h3><span id="wxStatus"></span><span class="wxc-upd" id="wxUpd"></span>
+        <button type="button" class="wxc-fold wxc-wide" onclick="dashWxWide()" title="${L('Full width / half width', '放大到整欄／縮回半欄')}">⤢</button>
         <button type="button" class="wxc-fold" id="wxFold" onclick="wxToggle()"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M4 11 L9 6 L14 11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></svg></button></div>
       <div id="wxCollapsed" class="wxc-chips"></div>
       <div id="wxExpanded"><div class="wxc-map"><div id="wxMap"></div><div class="wxc-legend" id="wxLegend"></div></div>
@@ -1836,6 +1875,18 @@ function distRenderChart(box, pts) {
 }
 
 // ==================== Dashboard ====================
+// 儀表板第一列：船位可隱藏、海象地圖可放大到整欄（記在這台裝置）
+const DASH = (() => { try { return JSON.parse(localStorage.getItem('mmo_dash') || '{}') || {}; } catch (e) { return {}; } })();
+function dashSet(k) {
+  DASH[k] = !DASH[k];
+  try { localStorage.setItem('mmo_dash', JSON.stringify(DASH)); } catch (e) {}
+  const top = document.getElementById('dashTop'), wrap = document.getElementById('dashTopWrap');
+  if (top) { top.classList.toggle('vp-hide', !!DASH.vpHide); top.classList.toggle('wx-wide', !!DASH.wxWide); }
+  if (wrap) wrap.classList.toggle('vp-hidden-on', !!DASH.vpHide);
+  if (WX.map) setTimeout(() => { if (WX.map) WX.map.invalidateSize(); }, 0);   // 地圖容器寬度變了要重算
+}
+function dashVpToggle() { dashSet('vpHide'); }
+function dashWxWide() { dashSet('wxWide'); }
 function renderDashboard() {
   setTitle(L('Dashboard', '儀表板'));
   const month = today().slice(0, 7);
@@ -1872,7 +1923,9 @@ function renderDashboard() {
     </div>`;
   };
   const recent = S.sightings.slice().sort((a, b) => b.time.localeCompare(a.time)).slice(0, 8);
-  $('content').innerHTML = `<div class="dash-cols"><div class="dash-main">
+  $('content').innerHTML = `<div class="${DASH.vpHide ? 'vp-hidden-on' : ''}" id="dashTopWrap">
+    <div id="vpShowBar"><button class="btn btn-sm" onclick="dashVpToggle()">🛰 ${L('Show vessel positions', '顯示船舶即時位置')}</button></div>
+    <div class="dash-top${DASH.vpHide ? ' vp-hide' : ''}${DASH.wxWide ? ' wx-wide' : ''}" id="dashTop"><div class="dash-left">${vesselPosSection()}</div><div class="dash-right"><div id="dashWeather"></div></div></div></div>
     <div class="stat-grid">
       <div class="stat blue"><div class="v">${open.length}</div><div class="l">${L('Open batches', '進行中批次')}</div></div>
       <div class="stat green"><div class="v">${working}</div><div class="l">${L('Vessels observing', '實際觀測中船舶')}</div></div>
@@ -1884,8 +1937,7 @@ function renderDashboard() {
     <div class="section-header" style="padding:0 0 10px;border:0;background:none"><h3>${L('Active MMO vessels', '作業中 MMO 船')}</h3>
       <button class="btn btn-green w" onclick="shiftModal()">＋ ${L('New batch', '新增批次')}</button></div>
     ${active.length ? `<div class="vgrid">${active.map(card).join('')}</div>` : `<div class="section"><div class="empty">${L('No active batches. Create a batch to start recording.', '目前沒有作業中的批次，請先新增批次。')}</div></div>`}
-    ${vesselPosSection()}
-    <div>
+    <div class="grid-2">
       <div class="section"><div class="section-header"><h3>🐬 ${L('Latest sightings', '最新目擊紀錄')}</h3><button class="btn btn-sm" onclick="go('sightings')">${L('All', '全部')} →</button></div>
         ${recent.length ? `<div class="table-wrap"><table class="tbl"><tr><th>${L('Time', '時間')}</th><th>${L('Vessel', '船')}</th><th>${L('Species', '物種')}</th><th>${L('Count', '數量')}</th><th>${L('Distance', '距離')}</th></tr>
           ${recent.map(x => { const sv = S.svs.find(v => v.id === x.sv_id) || {}; return `<tr class="click" onclick="go('shift','${x.shift_id}','${x.sv_id}')"><td class="mono">${fmtT(x.time, true)}</td><td>${esc(sv.vessel_name || '')}</td><td>${esc(biName(x.species))}</td><td>${esc(x.count)}</td><td>${x.min_distance_m ? esc(x.min_distance_m) + ' m' : '—'} ${bool(x.in_alert_zone) ? `<span class="tag red">${L('Alert zone', '警戒區')}</span>` : ''}</td></tr>`; }).join('')}</table></div>`
@@ -1895,8 +1947,7 @@ function renderDashboard() {
           ${missing.map(sv => { const s = shiftOf(sv.shift_id); return `<tr class="click" onclick="go('shift','${s.id}','${sv.id}')"><td class="mono" style="white-space:nowrap">${esc(s.date)} #${esc(s.shift_no)}</td><td><b>${esc(sv.vessel_name)}</b></td><td><span class="tag amber">${L('Missing', '缺')} ${sv.checks.missing.length}</span> <span class="small muted">${esc(sv.checks.missing.map(m => L(m.en, m.zh)).join('、'))}</span></td></tr>`; }).join('')}
           ${warned.map(sv => { const s = shiftOf(sv.shift_id); return `<tr class="click" onclick="go('shift','${s.id}','${sv.id}')"><td class="mono" style="white-space:nowrap">${esc(s.date)} #${esc(s.shift_no)}</td><td><b>${esc(sv.vessel_name)}</b></td><td><span class="tag red">⚠</span> <span class="small">${esc(warnList(sv.checks).join('；'))}</span></td></tr>`; }).join('')}
         </table></div>` : `<div class="empty">✅ ${L('Everything is complete', '目前沒有缺件或規則提醒')}</div>`}</div>
-    </div>
-    </div><div class="dash-wx"><div id="dashWeather"></div></div></div>`;
+    </div>`;
   WX.vfit = false;
   renderWeather();
 }
@@ -1930,7 +1981,8 @@ function vesselPosSection() {
   const head = `<div class="section-header"><div><h3>🛰 ${L('Vessel positions (AIS)', '船舶即時位置（AIS）')}</h3>
       <div class="small muted" style="margin-top:2px">${apiOn ? (iv > 0 ? L(`Auto update every ${iv} min (${nSel} ticked vessel${nSel === 1 ? '' : 's'})`, `每 ${iv} 分鐘自動更新（勾選的 ${nSel} 艘）`) : L('Auto update off', '自動更新已關閉')) + ' · ' + L('tracks every ' + tiv + ' min', '軌跡每 ' + tiv + ' 分鐘') : L('Position API not set up', '尚未設定船位 API')}${S.posTick ? ' · ' + L('last run ', '排程 ') + fmtT(S.posTick) : ''}</div></div>
     <div class="toolbar">${apiOn ? `<button class="btn btn-sm w" onclick="refreshPos('', this)" title="${L('Update ticked vessels and tracks now', '立即更新勾選的船和記錄軌跡中的船')}">📡 ${L('Update', '更新')}</button>` : ''}
-      <button class="btn btn-sm" onclick="go('tracks')">🗺 ${L('Tracks', '軌跡')}</button></div></div>`;
+      <button class="btn btn-sm" onclick="go('tracks')">🗺 ${L('Tracks', '軌跡')}</button>
+      <button class="btn btn-sm" onclick="dashVpToggle()" title="${L('Hide this panel (the weather map takes the full width)', '隱藏這區（海象地圖改為整欄）')}">🙈 ${L('Hide', '隱藏')}</button></div></div>`;
   if (!vs.length) return `<div class="section">${head}<div class="empty">${L('Add MMSI numbers to vessels under Back office › Vessels.', '請到 後台管理 › 船舶 填入 MMSI。')}</div></div>`;
   return `<div class="section">${head}<div class="vp-list">${vs.map(v => {
     const age = mins(v.last_fix, nowLocal());
@@ -3256,7 +3308,7 @@ async function trackImage(svId, auto) {
     document.body.appendChild(el);
     map = L_.map(el, { zoomControl: false, attributionControl: false, fadeAnimation: false, zoomAnimation: false });
     map.fitBounds(L_.latLngBounds(gs.flatMap(g => g.pts.map(p => [+p.lat, +p.lon]))).pad(0.25), { maxZoom: 13 });
-    const layers = seaLayers(), z = Math.round(map.getZoom());   // 只等這個縮放級別會顯示的圖層載完
+    const layers = seaLayers(undefined, true), z = Math.round(map.getZoom());   // 只等這個縮放級別會顯示的圖層載完
     const loaded = Promise.all(layers.filter(l => z >= (l.options.minZoom || 0) && z <= l.options.maxZoom).map(l => new Promise(res => l.once('load', res))));
     layers.forEach(l => l.addTo(map));
     await Promise.race([loaded, new Promise(res => setTimeout(res, 8000))]);
@@ -4514,6 +4566,7 @@ function adminSettings() {
         <textarea id="st_weather_points" class="mono" rows="5" placeholder="WTG-01, 24.4700, 120.5500&#10;WTG-10, 24.5100, 120.5800">${esc(st.weather_points)}</textarea></div>
       <div class="fg"><label>${L('Wave height limit (m)', '浪高限制（m）')}</label><input id="st_weather_wave_limit" inputmode="decimal" value="${esc(st.weather_wave_limit)}"></div>
       <div class="fg"><label>${L('Wind limit (kn)', '風速限制（kn）')}</label><input id="st_weather_wind_limit" inputmode="decimal" value="${esc(st.weather_wind_limit)}"></div>
+      <div class="fg full"><label>${L('Google Maps key (Map Tiles API — blank = free base maps; restrict the key to this site in Google Cloud)', 'Google 地圖金鑰（Map Tiles API；空白＝用免費底圖；請在 Google Cloud 把金鑰限制在本網站網域）')}</label><input id="st_google_maps_key" class="mono" autocomplete="off" value="${esc(st.google_maps_key || '')}"></div>
     </div></div></div>
     <div class="section"><div class="section-header"><h3>📡 ${L('Vessel position API (paid AIS)', '船位 API（付費 AIS）')}</h3></div><div class="section-body"><div class="form-grid">
       <div class="fg"><label>${L('Auto update (vessels ticked under the sea-state map on the dashboard)', '自動更新船位（儀表板海象地圖下方勾選的船）')}</label>
@@ -4600,7 +4653,7 @@ function saveSettings(btn) {
     const n = tr.querySelector('.wc-n').value.replace(/[,，]/g, ' ').trim(), d = tr.querySelector('.wc-d').value.trim();
     return n ? [n, d, tr.querySelector('.wc-h').value].join(', ') : '';
   }).filter(Boolean).join('\n');
-  ['project_name', 'pre_watch_min', 'alert_zone_m', 'watch_zone_m', 'response_min', 'repre_pause_min', 'mmo_dist_tol_m', 'sites', 'crew_slots', 'scopes', 'species', 'pause_reasons', 'ais_api_url', 'ais_api_key', 'weather_name', 'weather_points', 'weather_wave_limit', 'weather_wind_limit', 'pos_interval_min', 'track_interval_min', 'env_fuels', 'env_waste_methods', 'env_incident_types', 'env_incident_places', 'env_zero_start',
+  ['project_name', 'pre_watch_min', 'alert_zone_m', 'watch_zone_m', 'response_min', 'repre_pause_min', 'mmo_dist_tol_m', 'sites', 'crew_slots', 'scopes', 'species', 'pause_reasons', 'ais_api_url', 'ais_api_key', 'weather_name', 'weather_points', 'weather_wave_limit', 'weather_wind_limit', 'google_maps_key', 'pos_interval_min', 'track_interval_min', 'env_fuels', 'env_waste_methods', 'env_incident_types', 'env_incident_places', 'env_zero_start',
     'dpr_project', 'dpr_client', 'dpr_contractor', 'dpr_company', 'dpr_no_prefix', 'dpr_activities', 'dpr_functions', 'dpr_companies'].forEach(k => { p[k] = $('st_' + k).value.trim(); });
   mut('settings.save', p, L('Settings saved', '設定已儲存'), btn).catch(() => {});
 }
