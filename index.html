@@ -1149,6 +1149,7 @@ function go(page, shiftId, svId, force) {
     confirmBox(L('Discard unsaved changes to this DPR?', '這份 DPR 還沒儲存，確定離開？'), L('Discard', '放棄'), true).then(ok => { if (ok) { DPR.dirty = false; go(page, shiftId, svId); } });
     return;
   }
+  if (!canPage(page)) return;   // 例：船員看得到儀表板但不能進批次明細
   if (page === 'dpr') DPR.cur = null;
   PAGE = page;
   ENV.dirty = false;
@@ -1956,7 +1957,7 @@ function renderDashboard() {
       <button class="btn btn-green w" onclick="shiftModal()">＋ ${L('New batch', '新增批次')}</button></div>
     ${active.length ? `<div class="vgrid">${active.map(card).join('')}</div>` : `<div class="section"><div class="empty">${L('No active batches. Create a batch to start recording.', '目前沒有作業中的批次，請先新增批次。')}</div></div>`}
     <div class="grid-2">
-      <div class="section"><div class="section-header"><h3>🐬 ${L('Latest sightings', '最新目擊紀錄')}</h3><button class="btn btn-sm" onclick="go('sightings')">${L('All', '全部')} →</button></div>
+      <div class="section"><div class="section-header"><h3>🐬 ${L('Latest sightings', '最新目擊紀錄')}</h3>${can('sightings') ? `<button class="btn btn-sm" onclick="go('sightings')">${L('All', '全部')} →</button>` : ''}</div>
         ${recent.length ? `<div class="table-wrap"><table class="tbl"><tr><th>${L('Time', '時間')}</th><th>${L('Vessel', '船')}</th><th>${L('Species', '物種')}</th><th>${L('Count', '數量')}</th><th>${L('Distance', '距離')}</th></tr>
           ${recent.map(x => { const sv = S.svs.find(v => v.id === x.sv_id) || {}; return `<tr class="click" onclick="go('shift','${x.shift_id}','${x.sv_id}')"><td class="mono">${fmtT(x.time, true)}</td><td>${esc(sv.vessel_name || '')}</td><td>${esc(biName(x.species))}</td><td>${esc(x.count)}</td><td>${x.min_distance_m ? esc(x.min_distance_m) + ' m' : '—'} ${bool(x.in_alert_zone) ? `<span class="tag red">${L('Alert zone', '警戒區')}</span>` : ''}</td></tr>`; }).join('')}</table></div>`
           : `<div class="empty">${L('No sightings yet', '尚無目擊紀錄')}</div>`}</div>
@@ -1999,7 +2000,7 @@ function vesselPosSection() {
   const head = `<div class="section-header"><div><h3>🛰 ${L('Vessel positions (AIS)', '船舶即時位置（AIS）')}</h3>
       <div class="small muted" style="margin-top:2px">${apiOn ? (iv > 0 ? L(`Auto update every ${iv} min (${nSel} ticked vessel${nSel === 1 ? '' : 's'})`, `每 ${iv} 分鐘自動更新（勾選的 ${nSel} 艘）`) : L('Auto update off', '自動更新已關閉')) + ' · ' + L('tracks every ' + tiv + ' min', '軌跡每 ' + tiv + ' 分鐘') : L('Position API not set up', '尚未設定船位 API')}${S.posTick ? ' · ' + L('last run ', '排程 ') + fmtT(S.posTick) : ''}</div></div>
     <div class="toolbar">${apiOn ? `<button class="btn btn-sm w" onclick="refreshPos('', this)" title="${L('Update ticked vessels and tracks now', '立即更新勾選的船和記錄軌跡中的船')}">📡 ${L('Update', '更新')}</button>` : ''}
-      <button class="btn btn-sm" onclick="go('tracks')">🗺 ${L('Tracks', '軌跡')}</button></div></div>`;
+      ${can('tracks') ? `<button class="btn btn-sm" onclick="go('tracks')">🗺 ${L('Tracks', '軌跡')}</button>` : ''}</div></div>`;
   if (!vs.length) return `<div class="section">${head}<div class="empty">${L('Add MMSI numbers to vessels under Back office › Vessels.', '請到 後台管理 › 船舶 填入 MMSI。')}</div></div>`;
   const hid = DASH.vpHidden || [], hidVs = vs.filter(v => hid.includes(v.id));
   const hidBar = hidVs.length ? `<div class="vp-hidden">🙈 ${L('Hidden:', '已隱藏：')} ${hidVs.map(v => `<button class="btn btn-sm" style="padding:1px 8px;font-size:12px" onclick="vpHideToggle('${v.id}')" title="${L('Show again', '重新顯示')}">${esc(v.name)} 👁</button>`).join('')}</div>` : '';
@@ -2009,7 +2010,7 @@ function vesselPosSection() {
     return `<div class="vp">
       <div class="vp-name">${v.kind === 'construction' ? '🏗' : '⛴'} ${esc(v.name)} <span class="mono small muted" style="font-weight:400">${esc(v.mmsi)}</span>
 </div>
-      <div class="vp-act">${apiOn && !sel.includes(v.id) && !bool(v.tracking) ? `<button class="btn btn-sm" onclick="refreshPos('${v.id}', this)" title="${L('Not auto-updated — update this vessel once', '未自動更新 — 只更新這艘船一次')}">📡</button>` : ''}${apiOn ? (bool(v.tracking)
+      <div class="vp-act">${apiOn && !sel.includes(v.id) && !bool(v.tracking) ? `<button class="btn btn-sm w" onclick="refreshPos('${v.id}', this)" title="${L('Not auto-updated — update this vessel once', '未自動更新 — 只更新這艘船一次')}">📡</button>` : ''}${apiOn ? (bool(v.tracking)
         ? `<button class="btn btn-sm btn-danger w" onclick="trackStop('${v.id}', this)">■ ${L('Stop', '停止記錄')}</button>`
         : `<button class="btn btn-sm btn-green w" onclick="trackStart('${v.id}', this)">▶ ${L('Track', '記錄軌跡')}</button>`) : ''}
         <a class="btn btn-sm" target="_blank" href="${vfUrl(v.mmsi)}" title="VesselFinder">↗</a>
@@ -4712,7 +4713,7 @@ function userModal(id) {
     <div class="fg"><label>&nbsp;</label><label class="chk"><input type="checkbox" id="uAct" ${u.active === true || bool(u.active) ? 'checked' : ''}> ${L('Active', '啟用')}</label></div>
     <div class="fg full"><label>${L('Daily reports (DPR) limited to vessel(s) — none ticked = all vessels', '每日報告 DPR 限定船舶（都不勾＝全部船）')}</label>
       <div class="chk-list">${S.vessels.filter(v => bool(v.active) || vids.indexOf(v.id) >= 0).map(v => `<label class="chk"><input type="checkbox" class="u_vid" value="${v.id}" ${vids.indexOf(v.id) >= 0 ? 'checked' : ''}> ${esc(v.name)}</label>`).join('')}</div>
-      <span class="small muted">${L('For crew accounts: give them the role “船員（只填每日報告）” and tick their vessel — they will only see and fill that vessel’s DPR.', '船員帳號：角色選「船員（只填每日報告）」並勾選所屬船舶，登入後只看得到、只能填自己船的 DPR。')}</span></div></div>
+      <span class="small muted">${L('For crew accounts: give them the role “船員（只填每日報告）” and tick their vessel — they can view the Dashboard, and only see and fill that vessel’s DPR.', '船員帳號：角色選「船員（只填每日報告）」並勾選所屬船舶，登入後可看儀表板，DPR 只看得到、只能填自己船的。')}</span></div></div>
     <div class="small muted" style="margin-top:10px">${L('The user must change the temporary password at first sign-in.', '使用者首次登入時須更改臨時密碼。')}</div>`, {
     perm: 'admin',
     foot: id && id !== S.user.id ? `<button class="btn btn-danger" style="margin-right:auto" onclick="delMaster('user.delete','${id}',this)">🗑</button>` : '',

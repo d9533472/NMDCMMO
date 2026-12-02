@@ -10,7 +10,7 @@
 // 角色：admin（全部，固定）＋後台自訂角色（Roles 表，勾選 PERMS 裡的功能）；預設 mmo（填報批次）、viewer（唯讀共用帳號）
 // ============================================================
 
-const VERSION = '1.10.12';
+const VERSION = '1.10.13';
 // 自動編號的批次從 10 號開始（1–9 號是年初作業，之後手動補登）
 const FIRST_AUTO_SHIFT_NO = 10;
 const ROOT_FOLDER_ID = '1uVkbv4tndRVERhrHmHUzaTvPlHaFV4em';
@@ -111,7 +111,7 @@ const PERMS = ['dashboard', 'shifts', 'sightings', 'summary', 'tracks', 'shift.e
 const ROLE_SEED = [
   { id: 'mmo', name: 'MMO 填報人員', perms: ['dashboard', 'shifts', 'sightings', 'summary', 'tracks', 'shift.edit', 'dpr', 'dpr.edit'] },
   { id: 'viewer', name: '訪客（唯讀）', perms: ['dashboard', 'shifts', 'sightings', 'summary', 'tracks', 'dpr'] },
-  { id: 'crew', name: '船員（只填每日報告）', perms: ['dpr', 'dpr.edit'] }
+  { id: 'crew', name: '船員（只填每日報告）', perms: ['dashboard', 'dpr', 'dpr.edit'] }
 ];
 // 動作 → 需要的功能；沒列的動作登入就能用（讀取、登出、改密碼）
 const ACTION_PERM = {
@@ -555,6 +555,16 @@ function ensureSchema_() {
         Repo.all('Tracks').filter(t => !t.end && String(t.interval_min) === '10').forEach(t => Repo.update('Tracks', t.id, { interval_min: '20' }));
       }
       props.setProperty('v1108_track20', '1');
+      bumpRev_();
+    }
+    // v1.10.13：船員角色也能看儀表板（後台之後取消的不再補回）
+    if (!props.getProperty('v11013_crew_dash')) {
+      const r = Repo.all('Roles').find(x => x.id === 'crew');
+      if (r) {
+        const ps = String(r.perms).split(',').map(x => x.trim()).filter(Boolean);
+        if (ps.indexOf('dashboard') < 0) Repo.update('Roles', r.id, { perms: ['dashboard'].concat(ps).join(','), updated_at: nowIso_() });
+      }
+      props.setProperty('v11013_crew_dash', '1');
       bumpRev_();
     }
     // 只換一次工項清單：之後後台自己改的內容不會被蓋掉；舊批次的工項值保留不動
