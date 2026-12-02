@@ -1674,7 +1674,8 @@ function wxRenderModal() {
 
 
 // ---- 船位圖層：最新位置＋記錄中船舶的近 24 小時軌跡 ----
-const TRK_COLORS = ['#d32f2f', '#1565c0', '#6a1b9a', '#ef6c00', '#00838f', '#2e7d32'];
+// 避開起點綠、終點紅；淺→深漸層後仍要分得出來
+const TRK_COLORS = ['#1565c0', '#ef6c00', '#8e24aa', '#00897b', '#c2185b', '#5d4037', '#3949ab', '#827717', '#0277bd', '#455a64', '#ad1457', '#bf360c'];
 function vColor(id) { const i = S.vessels.filter(v => v.mmsi).findIndex(v => v.id === id); return TRK_COLORS[(i < 0 ? 0 : i) % TRK_COLORS.length]; }
 function wxVessels() {
   if (!WX.map || !L_) return;
@@ -3146,9 +3147,19 @@ function tqGroups(data) {
     return { id, v, pts, dist: d };
   });
 }
+// 同一張圖裡每艘船顏色不重複：先用該船固定色，撞色就改用還沒用過的顏色
+function tqColors(gs) {
+  const used = [];
+  gs.forEach(g => {
+    let c = vColor(g.id);
+    if (used.includes(c)) c = TRK_COLORS.find(x => !used.includes(x)) || c;
+    used.push(g.col = c);
+  });
+  return gs;
+}
 function tqRender() {
   const box = $('tqResult'); if (!box) return;
-  const gs = tqGroups();
+  const gs = tqColors(tqGroups());
   if (!gs.length) { box.innerHTML = `<div class="section"><div class="empty">${L('No positions recorded for this period.', '這個時段沒有船位紀錄。')}</div></div>`; return; }
   const per = tqPeriod(gs);
   box.innerHTML = `<div class="print-only" style="margin-bottom:8px"><b style="font-size:16px;color:var(--navy)">${esc(S.settings.project_name || '')} — ${L('Vessel track', '船舶軌跡')}</b>
@@ -3158,7 +3169,7 @@ function tqRender() {
         <button class="btn btn-sm" onclick="tqPng(this)">🖼 PNG</button><button class="btn btn-sm" onclick="tqPdf()">📄 PDF</button></div></div>
     <div class="section-body"><div id="trkMap"></div>
       <div class="table-wrap" style="margin-top:12px"><table class="tbl"><tr><th>${L('Vessel', '船舶')}</th><th>${L('Points', '點數')}</th><th>${L('First fix', '第一筆')}</th><th>${L('Last fix', '最後一筆')}</th><th>${L('Distance', '航行距離')}</th></tr>
-      ${gs.map(g => `<tr><td><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${vColor(g.id)}"></span> <b>${esc(g.v.name)}</b> <span class="mono small muted">${esc(g.v.mmsi)}</span></td>
+      ${gs.map(g => `<tr><td><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${g.col}"></span> <b>${esc(g.v.name)}</b> <span class="mono small muted">${esc(g.v.mmsi)}</span></td>
         <td>${g.pts.length}</td><td class="mono">${fmtT(g.pts[0].time, true)}<div class="small muted">${tqPos(g.pts[0])}</div></td><td class="mono">${fmtT(g.pts[g.pts.length - 1].time, true)}<div class="small muted">${tqPos(g.pts[g.pts.length - 1])}</div></td><td>${g.dist.toFixed(1)} nm</td></tr>`).join('')}</table></div>
       <div class="small muted" style="margin-top:6px">${L('Times are Taiwan local time (UTC+8); GPX/KML timestamps are exported in UTC as the formats require.', '時間為台灣時間（UTC+8）；GPX／KML 依格式規定以 UTC 輸出時間戳記。')}</div></div></div>`;
   if (TQ.map) { TQ.map.remove(); TQ.map = null; }
@@ -3171,7 +3182,7 @@ function tqRender() {
   let hasGap = false;
   gs.forEach(g => {
     all.push(...g.pts.map(ll));
-    const c = vColor(g.id), segs = tqSegs(g);
+    const c = g.col, segs = tqSegs(g);
     // 白邊先畫，淺色段才不會被海圖底色吃掉
     segs.filter(s => !s.gap).forEach(s => L_.polyline([ll(s.a), ll(s.b)], { color: '#fff', weight: 5, opacity: .75, interactive: false }).addTo(TQ.map));
     segs.forEach(s => {
@@ -3194,7 +3205,7 @@ function tqRender() {
   card.onAdd = () => {
     const d = L_.DomUtil.create('div', 'trk-card');
     d.innerHTML = `<div><b>${L('Data period', '資料期間')}</b></div><div class="mono">${esc(per.text)}</div><div>${per.n} ${L('points', '點')}</div>
-      ${gs.map(g => `<div class="ro"><i class="g" style="background:linear-gradient(90deg,${tqShade(vColor(g.id), 0)},${tqShade(vColor(g.id), 1)})"></i>${esc(g.v.name)}</div>`).join('')}
+      ${gs.map(g => `<div class="ro"><i class="g" style="background:linear-gradient(90deg,${tqShade(g.col, 0)},${tqShade(g.col, 1)})"></i>${esc(g.v.name)}</div>`).join('')}
       <div class="ro"><i class="s"></i>${L('Start', '起點')}<i class="e"></i>${L('End', '終點')}</div>
       <div>${L('Light → dark = older → newer', '顏色淺 → 深＝舊 → 新')}</div>
       ${hasGap ? `<div class="ro"><i class="d"></i>${L('AIS gap (no data)', '斷訊（這段沒有資料）')}</div>` : ''}`;
@@ -3219,7 +3230,7 @@ async function tqPng(btn) {
   if (!TQ.map) return;
   btn.disabled = true;
   try {
-    const a = document.createElement('a'); a.href = await tqCanvasUrl(TQ.map, tqGroups()); a.download = tqFile() + '.png'; a.click();
+    const a = document.createElement('a'); a.href = await tqCanvasUrl(TQ.map, tqColors(tqGroups())); a.download = tqFile() + '.png'; a.click();
   } catch (e) { toast(e.message, 'error'); }
   btn.disabled = false;
 }
@@ -3251,7 +3262,7 @@ async function tqCanvasUrl(map, gs) {
   let hasGap = false;
   g.lineJoin = 'round';
   gs.forEach(gr => {
-    const col = vColor(gr.id), segs = tqSegs(gr);
+    const col = gr.col, segs = tqSegs(gr);
     const seg = s => { const [x1, y1] = pt(s.a), [x2, y2] = pt(s.b); g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); };
     g.setLineDash([]); g.lineCap = 'round'; g.lineWidth = 5; g.strokeStyle = 'rgba(255,255,255,.75)'; segs.filter(s => !s.gap).forEach(seg);
     segs.forEach(s => {
@@ -3302,7 +3313,7 @@ async function tqCanvasUrl(map, gs) {
   }
   lx = 10;
   gs.forEach(gr => {
-    const grad = g.createLinearGradient(lx, 0, lx + 28, 0), col = vColor(gr.id);
+    const grad = g.createLinearGradient(lx, 0, lx + 28, 0), col = gr.col;
     grad.addColorStop(0, tqShade(col, 0)); grad.addColorStop(1, tqShade(col, 1));
     g.fillStyle = grad; g.fillRect(lx, 73, 28, 5); lx += 34;
     g.fillStyle = '#334'; const t = gr.v.name + ' ' + gr.dist.toFixed(1) + ' nm'; g.fillText(t, lx, 80); lx += g.measureText(t).width + 16;
@@ -3320,7 +3331,7 @@ async function trackImage(svId, auto) {
   showLoading(L('Creating track image…', '產生軌跡圖中…'));
   try {
     const r = await api('pos.list', { vessel_ids: [s.construction_vessel_id].concat(all.map(x => x.vessel_id)).filter(Boolean), from, to });
-    const gs = tqGroups(r.positions);
+    const gs = tqColors(tqGroups(r.positions));
     if (!gs.length) throw new Error(L('No AIS positions for this period — no track image created.', '這段時間沒有 AIS 船位，無法產生軌跡圖。'));
     el = document.createElement('div');
     el.style.cssText = 'position:fixed;left:-3000px;top:0;width:1000px;height:640px';
@@ -3339,7 +3350,7 @@ async function trackImage(svId, auto) {
   finally { if (map) map.remove(); if (el) el.remove(); hideLoading(); }
 }
 function tqExport(fmt) {
-  const gs = tqGroups();
+  const gs = tqColors(tqGroups());
   const utc = t => new Date(tmsS(t)).toISOString().replace('.000Z', 'Z');
   const name = tqFile();
   const xml = x => String(x).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
@@ -3359,7 +3370,7 @@ ${g.pts.map(p => `    <trkpt lat="${p.lat}" lon="${p.lon}"><time>${utc(p.time)}<
   } else {
     out = `<?xml version="1.0" encoding="UTF-8"?>
 <kml xmlns="http://www.opengis.net/kml/2.2" xmlns:gx="http://www.google.com/kml/ext/2.2"><Document><name>${xml(name)}</name>
-${gs.map(g => { const c = vColor(g.id).slice(1); const abgr = 'ff' + c.slice(4, 6) + c.slice(2, 4) + c.slice(0, 2); return `<Placemark><name>${xml(g.v.name)} (MMSI ${xml(g.v.mmsi)})</name>
+${gs.map(g => { const c = g.col.slice(1); const abgr = 'ff' + c.slice(4, 6) + c.slice(2, 4) + c.slice(0, 2); return `<Placemark><name>${xml(g.v.name)} (MMSI ${xml(g.v.mmsi)})</name>
 <Style><LineStyle><color>${abgr}</color><width>3</width></LineStyle></Style>
 <gx:Track>
 ${g.pts.map(p => '<when>' + utc(p.time) + '</when>').join('\n')}
