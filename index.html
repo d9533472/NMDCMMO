@@ -2883,10 +2883,10 @@ function uploadGrid(sv, ed) {
         : `<div class="small muted" style="margin-bottom:16px">${L('Periods appear once the pre-watch starts.', '預觀測開始後才會出現時段。')}</div>`) : '') +
     (noSlot.length ? `<div class="alert blue small" style="margin-bottom:16px">${L('Uploaded before 12-hour periods existed — these do not count; upload them again under a period.', '以下照片在分時段之前上傳，不計入時段，請重新傳到對應時段：')}
       <div class="files" style="margin-top:6px">${noSlot.map(f => `<div class="file">🖼<a onclick="viewFile('${f.id}')" title="${esc(f.name)}">${esc(f.name)}</a>${ed ? `<button class="btn btn-sm w" style="padding:1px 6px" onclick="delFile('${f.id}')">×</button>` : ''}</div>`).join('')}</div></div>` : '') +
-    head('🗺', L('Track image (one per batch: construction vessel + all MMO vessels)', '軌跡圖（整批次一張：施工船＋所有 MMO 船）')) +
-    `<div class="files" style="margin-bottom:8px">${trk.map(f => `<div class="file">🖼<a onclick="viewFile('${f.id}')" title="${esc(f.name)}">${esc(f.name)}</a><span class="muted">${fmtSize(f.size)}</span></div>`).join('')}</div>
+    head('🗺', L('Track images (construction vessel + all MMO vessels; whole batch or a chosen period)', '軌跡圖（施工船＋所有 MMO 船；整批次或自選時段，可產生多張）')) +
+    `<div class="files" style="margin-bottom:8px">${trk.map(f => `<div class="file">🖼<a onclick="viewFile('${f.id}')" title="${esc(f.name)}">${esc(f.name)}</a><span class="muted">${fmtSize(f.size)}</span>${ed ? `<button class="btn btn-sm w" style="padding:1px 6px" onclick="delFile('${f.id}')">×</button>` : ''}</div>`).join('')}</div>
     ${!trk.length && !allEnded ? `<div class="small muted">${L('Created automatically once every MMO vessel in this batch has ended the observation.', '本批次所有 MMO 船都結束實際觀測後自動產生。')}</div>` : ''}
-    ${ed && allEnded ? `<button class="btn btn-sm w" onclick="trackImage('${sv.id}')">🗺 ${trk.length ? L('Recreate track image', '重新產生軌跡圖') : L('Create track image', '產生軌跡圖')}</button>` : ''}`;
+    ${ed && allEnded ? `<button class="btn btn-sm w" onclick="trackImage('${sv.id}')">🗺 ${trk.length ? L('Create another track image', '再產生一張軌跡圖') : L('Create track image', '產生軌跡圖')}</button>` : ''}`;
 }
 function fmtSize(n) { n = Number(n) || 0; return n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
 async function loadThumbs(shiftId, force) {
@@ -3037,7 +3037,7 @@ function tqGapLimit(a, b) {
 function tqSegs(g) {
   return g.pts.slice(1).map((b, i) => {
     const a = g.pts[i], gapMin = mins(a.time, b.time);
-    return { a, b, t: (tqT(g, a) + tqT(g, b)) / 2, gapMin, gap: gapMin > tqGapLimit(a, b) };
+    return { a, b, t: (tqT(g, a) + tqT(g, b)) / 2, gapMin, gap: gapMin > tqGapLimit(a, b) && !b._ex };
   });
 }
 function tqPeriod(gs) {
@@ -3303,7 +3303,7 @@ async function tqCanvasUrl(map, gs, opt = {}) {
   g.textAlign = 'left'; g.fillStyle = '#002038'; g.font = 'bold 15px Inter,"Noto Sans TC",sans-serif';
   g.fillText((S.settings.project_name || '') + ' — ' + L('Vessel track', '船舶軌跡'), 10, 20);
   g.font = font; g.fillStyle = '#334';
-  g.fillText(L('Data period ', '資料期間 ') + per.text + ' (UTC+8) · ' + per.n + L(' points', ' 點') + ' · AIS (Datalastic)', 10, 38);
+  g.fillText(L('Data period ', '資料期間 ') + per.text + ' (UTC+8) · ' + per.n + L(' points', ' 點') + ' · AIS (Datalastic)' + (opt.note || ''), 10, 38);
   // 第三列：起訖與斷訊圖例；第四列：各船色帶
   let lx = 19; const label = (t, gap) => { g.font = font; g.fillStyle = '#334'; g.fillText(t, lx, 60); lx += g.measureText(t).width + gap; };
   ring(lx, 56); lx += 14; label(L('Start', '起點'), 16);
@@ -3343,18 +3343,108 @@ function tqLand(pts) {
   const f = 1 + Math.min(0.25, 3 / 111 / Math.sqrt(bd || 1e-6));   // 再往內陸約 3 km（最多多 25%）
   return [c[0] + best[0] * f, c[1] + best[1] / k * f];
 }
-// 軌跡圖存進批次資料夾的「軌跡」：整批次一張＝施工船＋本批次所有 MMO 船，最早預觀測開始到最晚實際觀測結束
-async function trackImage(svId, auto) {
+// 軌跡圖存進批次資料夾的「軌跡」：施工船＋本批次所有 MMO 船，預設整批次（最早預觀測開始到最晚實際觀測結束），可選其中一段，一個時段一張
+// 浚挖船滿艙會開到約 500 m 外 dumping：施工船離主要作業位置（中位數）超過 DUMP_M 的點標成異常，確認後排除（原始資料不刪，排除清單記在批次 trk_excl）
+const DUMP_M = 300;
+const trkKey = p => p.vessel_id + '|' + p.time;
+function trkBatch(svId) {
   const sv = S.svs.find(x => x.id === svId), s = sv && shiftOf(sv.shift_id), all = sv ? svsOf(sv.shift_id) : [];
-  if (!sv || !L_) return;
-  if (!all.every(x => x.pre_start && x.work_end)) { if (!auto) toast(L('Every MMO vessel in this batch must end the observation first', '本批次所有 MMO 船都結束實際觀測後才能產生'), 'error'); return; }
-  const from = all.reduce((m, x) => x.pre_start < m ? x.pre_start : m, all[0].pre_start), to = all.reduce((m, x) => x.work_end > m ? x.work_end : m, '');
-  let el, map;
+  if (!sv || !s || !all.length) return null;
+  return { sv, s, ended: all.every(x => x.pre_start && x.work_end),
+    from: String(all.reduce((m, x) => x.pre_start < m ? x.pre_start : m, all[0].pre_start)).slice(0, 16), to: String(all.reduce((m, x) => x.work_end > m ? x.work_end : m, '')).slice(0, 16),
+    ids: [s.construction_vessel_id].concat(all.map(x => x.vessel_id)).filter(Boolean) };
+}
+function trkExclSaved(s) { try { const a = JSON.parse(s.trk_excl || 'null'); return Array.isArray(a) ? a : null; } catch (e) { return null; } }
+function trkOdd(pos, cvId) {
+  const ps = pos.filter(p => p.vessel_id === cvId);
+  if (ps.length < 3) return [];
+  const med = a => a.sort((x, y) => x - y)[a.length >> 1], c = [med(ps.map(p => +p.lat)), med(ps.map(p => +p.lon))];
+  return ps.filter(p => nm(c, [+p.lat, +p.lon]) * 1852 > DUMP_M).map(trkKey);
+}
+// 時段內、去掉排除點的船位；排除點後的下一點標 _ex，那段連線不算斷訊
+function trkPick(pos, from, to, excl) {
+  const out = [], skip = {};
+  pos.forEach(p => {
+    if (p.time < from || p.time > to + ':59') return;
+    if (excl.has(trkKey(p))) { skip[p.vessel_id] = 1; return; }
+    out.push(Object.assign({}, p, { _ex: !!skip[p.vessel_id] })); skip[p.vessel_id] = 0;
+  });
+  return out;
+}
+async function trackImage(svId, auto) {
+  const b = trkBatch(svId);
+  if (!b || !L_) return;
+  if (!b.ended) { if (!auto) toast(L('Every MMO vessel in this batch must end the observation first', '本批次所有 MMO 船都結束實際觀測後才能產生'), 'error'); return; }
+  if (!auto) return trkDialog(b);
+  // 整批結束時自動產生：整批次時段，只套用之前確認過的排除點
   showLoading(L('Creating track image…', '產生軌跡圖中…'));
+  try { const r = await api('pos.list', { vessel_ids: b.ids, from: b.from, to: b.to }); await trkSave(b, r.positions, b.from, b.to, new Set(trkExclSaved(b.s) || []), false); }
+  catch (e) { toast(e.message, 'error'); }
+  finally { hideLoading(); }
+}
+// 選時段＋確認異常點：地圖上點一下船位就切換排除／恢復
+async function trkDialog(b) {
+  let pos;
+  showLoading(L('Loading track…', '讀取軌跡中…'));
+  try { pos = (await api('pos.list', { vessel_ids: b.ids, from: b.from, to: b.to })).positions; }
+  catch (e) { return toast(e.message, 'error'); }
+  finally { hideLoading(); }
+  if (!pos.length) return toast(L('No AIS positions for this batch.', '這個批次沒有 AIS 船位。'), 'error');
+  const odd = new Set(trkOdd(pos, b.s.construction_vessel_id)), excl = new Set(trkExclSaved(b.s) || odd);
+  const dt = (id, v) => `<input type="datetime-local" id="${id}" value="${v}" min="${b.from}" max="${b.to}">`;
+  const body = `<div class="form-row"><div class="fg"><label>${L('From', '從')}</label>${dt('tiFrom', b.from)}</div><div class="fg"><label>${L('To', '到')}</label>${dt('tiTo', b.to)}</div></div>
+    <div class="small muted">${L(`Default is the whole batch. Construction-vessel points more than ${DUMP_M} m from its main working position (e.g. dumping trips) are outlined in red and excluded; click any point to exclude / restore it. Exclusions only hide points in track images — the AIS data is kept.`,
+      `預設整批次，可改成其中某段時間。施工船離主要作業位置超過 ${DUMP_M} m 的點（例如去 dumping）以紅框標示並預設排除；點地圖上任一點可切換排除／恢復。排除只是軌跡圖不畫，原始 AIS 資料不會刪除。`)}</div>
+    <div id="tiMap" style="height:460px;border-radius:8px;margin-top:8px"></div>
+    <div class="toolbar" style="margin-top:8px;align-items:center"><span id="tiInfo" class="small" style="flex:1"></span>
+      <button class="btn btn-sm" id="tiOdd">${L('Exclude all flagged', '排除所有異常點')}</button><button class="btn btn-sm" id="tiClr">${L('Exclude none', '全部不排除')}</button></div>`;
+  const bg = openModal('🗺 ' + L('Create track image', '產生軌跡圖'), body, { wide: true, noFocus: true, saveText: L('Create & save to folder', '產生並存入資料夾'), onSave: async () => {
+    const from = val(bg, 'tiFrom'), to = val(bg, 'tiTo');
+    if (!from || !to || from >= to || from < b.from || to > b.to) { toast(L('Choose a period inside the batch', '請選批次內的時段（開始要早於結束）'), 'error'); return false; }
+    showLoading(L('Creating track image…', '產生軌跡圖中…'));
+    try { await trkSave(b, pos, from, to, excl, true); }
+    catch (e) { toast(e.message, 'error'); return false; }
+    finally { hideLoading(); }
+  } });
+  const map = L_.map(bg.querySelector('#tiMap'), { zoomSnap: 0.25 }), lay = L_.layerGroup().addTo(map);
+  seaTiles(map);
+  const draw = fit => {
+    const from = val(bg, 'tiFrom'), to = val(bg, 'tiTo'), inR = pos.filter(p => p.time >= from && p.time <= to + ':59');
+    const gs = tqColors(tqGroups(trkPick(pos, from, to, excl))), col = {};
+    lay.clearLayers();
+    gs.forEach(g => { col[g.id] = g.col; L_.polyline(g.pts.map(p => [+p.lat, +p.lon]), { color: g.col, weight: 3, opacity: .85, interactive: false }).addTo(lay); });
+    inR.forEach(p => {
+      const k = trkKey(p), x = excl.has(k), o = odd.has(k), v = S.vessels.find(y => y.id === p.vessel_id);
+      L_.circleMarker([+p.lat, +p.lon], { radius: x || o ? 6 : 4, color: x || o ? TQ_END : '#fff', weight: x || o ? 2.5 : 1, dashArray: x ? '3 3' : null,
+        fillColor: x ? '#fff' : col[p.vessel_id] || vColor(p.vessel_id), fillOpacity: 1 })
+        .bindTooltip(`${esc(v ? v.name : p.vessel_name)} ${esc(fmtT(p.time, true))}${o ? ' · ' + L('flagged', '異常') : ''}<br>${x ? L('Excluded — click to restore', '已排除，點一下恢復') : L('Click to exclude', '點一下排除')}`)
+        .on('click', () => { if (x) excl.delete(k); else excl.add(k); draw(); }).addTo(lay);
+    });
+    const n = f => inR.filter(p => f.has(trkKey(p))).length;
+    bg.querySelector('#tiInfo').textContent = L(`${inR.length} points · ${n(odd)} flagged · ${n(excl)} excluded`, `${inR.length} 點 · 異常 ${n(odd)} 點 · 排除 ${n(excl)} 點`);
+    if (fit && inR.length) map.fitBounds(L_.latLngBounds(inR.map(p => [+p.lat, +p.lon])).pad(0.1), { maxZoom: 15 });
+  };
+  ['tiFrom', 'tiTo'].forEach(id => { bg.querySelector('#' + id).onchange = () => draw(true); });
+  bg.querySelector('#tiOdd').onclick = () => { odd.forEach(k => excl.add(k)); draw(); };
+  bg.querySelector('#tiClr').onclick = () => { excl.clear(); draw(); };
+  setTimeout(() => { map.invalidateSize(); draw(true); }, 50);
+}
+// 產生 PNG 上傳；檔名帶時段，同時段重產會取代舊檔，不同時段都保留
+async function trkSave(b, pos, from, to, excl, saveExcl) {
+  const gs = tqColors(tqGroups(trkPick(pos, from, to, excl)));
+  if (!gs.length) throw new Error(L('No AIS positions for this period — no track image created.', '這段時間沒有 AIS 船位，無法產生軌跡圖。'));
+  const nx = pos.filter(p => p.time >= from && p.time <= to + ':59' && excl.has(trkKey(p))).length;
+  const url = await trkPng(gs, nx ? L(` · ${nx} point(s) excluded (e.g. dumping)`, ` · 已排除 ${nx} 點（如 dumping）`) : '');
+  const f = t => t.slice(5, 16).replace(/[-:]/g, '').replace('T', '-');
+  const name = b.s.date + '_批次' + b.s.shift_no + '_軌跡_' + f(from) + '~' + f(to) + '.png';
+  await api('file.upload', { sv_id: b.sv.id, track: true, trk_excl: saveExcl ? JSON.stringify(Array.from(excl)) : undefined,
+    file: { name, mime: 'image/png', data: url.slice(url.indexOf(',') + 1) } }, { reload: true });
+  toast(L('Track image saved to the batch folder', '軌跡圖已存入批次資料夾'));
+  render();
+}
+async function trkPng(gs, note) {
+  let el, map;
   try {
-    const r = await api('pos.list', { vessel_ids: [s.construction_vessel_id].concat(all.map(x => x.vessel_id)).filter(Boolean), from, to });
-    const gs = tqColors(tqGroups(r.positions));
-    if (!gs.length) throw new Error(L('No AIS positions for this period — no track image created.', '這段時間沒有 AIS 船位，無法產生軌跡圖。'));
     el = document.createElement('div');
     el.style.cssText = 'position:fixed;left:-3000px;top:0;width:1400px;height:940px';
     document.body.appendChild(el);
@@ -3368,16 +3458,12 @@ async function trackImage(svId, auto) {
       const loaded = Promise.all(layers.filter(l => z >= (l.options.minZoom || 0) && z <= l.options.maxZoom).map(l => new Promise(res => l.once('load', res))));
       layers.forEach(l => l.addTo(map));
       await Promise.race([loaded, new Promise(res => setTimeout(res, 10000))]);
-      const opt = { attr: free ? '' : 'Map data ©' + new Date().getFullYear() + ' Google' }, u = await tqCanvasUrl(map, gs, opt);
+      const opt = { note, attr: free ? '' : 'Map data ©' + new Date().getFullYear() + ' Google' }, u = await tqCanvasUrl(map, gs, opt);
       layers.forEach(l => map.removeLayer(l));
       return opt.drawn || free ? u : shot(true);
     };
-    const url = await shot(!(await gmapSession()));
-    await api('file.upload', { sv_id: svId, track: true, file: { name: s.date + '_批次' + s.shift_no + '_軌跡.png', mime: 'image/png', data: url.slice(url.indexOf(',') + 1) } }, { reload: true });
-    toast(L('Track image saved to the batch folder', '軌跡圖已存入批次資料夾'));
-    render();
-  } catch (e) { toast(e.message, 'error'); }
-  finally { if (map) map.remove(); if (el) el.remove(); hideLoading(); }
+    return await shot(!(await gmapSession()));
+  } finally { if (map) map.remove(); if (el) el.remove(); }
 }
 function tqExport(fmt) {
   const gs = tqColors(tqGroups());

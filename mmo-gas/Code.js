@@ -10,7 +10,7 @@
 // 角色：admin（全部，固定）＋後台自訂角色（Roles 表，勾選 PERMS 裡的功能）；預設 mmo（填報批次）、viewer（唯讀共用帳號）
 // ============================================================
 
-const VERSION = '1.10.13';
+const VERSION = '1.10.14';
 // 自動編號的批次從 10 號開始（1–9 號是年初作業，之後手動補登）
 const FIRST_AUTO_SHIFT_NO = 10;
 const ROOT_FOLDER_ID = '1uVkbv4tndRVERhrHmHUzaTvPlHaFV4em';
@@ -28,7 +28,7 @@ const SCHEMAS = {
   Observers: ['id','name','role','company','phone','cert_no','remark','active','created_at','updated_at'],
   UploadItems: ['id','kind','name_zh','name_en','required','cond','active','sort','note'],
   Shifts: ['id','shift_no','date','site','scope','turbine_no','construction_vessel_id','construction_vessel','status','remark','folder_id',
-    'created_by','created_at','updated_by','updated_at','closed_by','closed_at'],
+    'created_by','created_at','updated_by','updated_at','closed_by','closed_at','trk_excl'],
   ShiftVessels: ['id','shift_id','vessel_id','vessel_name','mmsi','sort','crew','pre_start','pre_end','work_start','full_start','work_end',
     'lat','lon','pos_time','pos_source','weather','sea_state','remark','folder_id','updated_by','updated_at'],
   Pauses: ['id','shift_id','sv_id','start','end','reason','sighting_id','monitoring','restart','remark','created_by','created_at','updated_at','pre_start','pre_end'],
@@ -1326,7 +1326,7 @@ function uploadFile_(u, p) {
   const sv = Repo.get('ShiftVessels', p.sv_id);
   if (!sv) fail_('Vessel record not found', 'NOT_FOUND');
   const shift = shiftEditable_(u, sv.shift_id);
-  if (p.track) return saveTrackImage_(u, shift, sv, bytes, file);
+  if (p.track) return saveTrackImage_(u, shift, sv, bytes, file, p.trk_excl);
   const item = Repo.get('UploadItems', p.item_id);
   if (!item) fail_('Upload item not found', 'NOT_FOUND');
   const slot = item.kind === 'photo' ? str_(p.slot) : '';
@@ -1350,10 +1350,12 @@ function uploadFile_(u, p) {
   return out;
 }
 /** 軌跡圖存在批次層的「軌跡」資料夾，整批次一張；重新產生時蓋掉這批次所有舊圖（含 v1.8.16 前每船一張的） */
-function saveTrackImage_(u, shift, sv, bytes, file) {
+/** 軌跡圖可依時段產生多張：檔名相同（同時段）才取代舊檔；trk_excl＝批次上排除不畫的船位（vessel_id|time 的 JSON 陣列） */
+function saveTrackImage_(u, shift, sv, bytes, file, excl) {
   const name = safeName_(file.name || shift.date + '_批次' + shift.shift_no + '_軌跡.png');
   return withLock_(() => {
-    Repo.all('Files').filter(f => f.shift_id === shift.id && f.kind === 'track').forEach(f => {
+    if (typeof excl === 'string') Repo.update('Shifts', shift.id, { trk_excl: excl });
+    Repo.all('Files').filter(f => f.shift_id === shift.id && f.kind === 'track' && f.name === name).forEach(f => {
       try { DriveApp.getFileById(f.drive_id).setTrashed(true); } catch (e) {}
       Repo.remove('Files', f.id);
     });
