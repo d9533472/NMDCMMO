@@ -3295,15 +3295,17 @@ async function tqCanvasUrl(map, gs, opt = {}) {
     lines.forEach((t, i) => { g.font = (i ? '' : 'bold ') + '11px Inter,"Noto Sans TC",sans-serif'; g.fillStyle = i ? '#223344' : color; g.fillText(t, x + 6, y + 14 + i * 14); });
   };
   gs.forEach(gr => {
-    tag(gr.pts[0], tqLabel(gr, gr.pts[0], L('Start', '起點')), TQ_START, -1);
-    tag(gr.pts[gr.pts.length - 1], tqLabel(gr, gr.pts[gr.pts.length - 1], L('End', '終點')), TQ_END, 1);
+    // 產圖時選了時段：起終點標籤與標題用所選時段的起訖時間
+    const lab = (p, t, tm) => { const a = tqLabel(gr, p, t); if (tm) a[1] = tm.slice(0, 16).replace('T', ' '); return a; };
+    tag(gr.pts[0], lab(gr.pts[0], L('Start', '起點'), opt.period && opt.period.from), TQ_START, -1);
+    tag(gr.pts[gr.pts.length - 1], lab(gr.pts[gr.pts.length - 1], L('End', '終點'), opt.period && opt.period.to), TQ_END, 1);
   });
   const font = '12px Inter,"Noto Sans TC",sans-serif';
   g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, top);   // 圖磚會超出地圖範圍，標題區要蓋回白底
   g.textAlign = 'left'; g.fillStyle = '#002038'; g.font = 'bold 15px Inter,"Noto Sans TC",sans-serif';
   g.fillText((S.settings.project_name || '') + ' — ' + L('Vessel track', '船舶軌跡'), 10, 20);
   g.font = font; g.fillStyle = '#334';
-  g.fillText(L('Data period ', '資料期間 ') + per.text + ' (UTC+8) · ' + per.n + L(' points', ' 點') + ' · AIS (Datalastic)' + (opt.note || ''), 10, 38);
+  g.fillText((opt.period ? L('Period ', '時段 ') + fmtT(opt.period.from, true) + ' → ' + fmtT(opt.period.to, true) : L('Data period ', '資料期間 ') + per.text) + ' (UTC+8) · ' + per.n + L(' points', ' 點') + ' · AIS (Datalastic)' + (opt.note || ''), 10, 38);
   // 第三列：起訖與斷訊圖例；第四列：各船色帶
   let lx = 19; const label = (t, gap) => { g.font = font; g.fillStyle = '#334'; g.fillText(t, lx, 60); lx += g.measureText(t).width + gap; };
   ring(lx, 56); lx += 14; label(L('Start', '起點'), 16);
@@ -3444,7 +3446,7 @@ async function trkSave(b, pos, from, to, excl, saveExcl, view) {
   const gs = tqColors(tqGroups(trkPick(pos, from, to, excl)));
   if (!gs.length) throw new Error(L('No AIS positions for this period — no track image created.', '這段時間沒有 AIS 船位，無法產生軌跡圖。'));
   const nx = pos.filter(p => p.time >= from && p.time <= to + ':59' && excl.has(trkKey(p))).length;
-  const url = await trkPng(gs, nx ? L(` · ${nx} point(s) excluded (e.g. dumping)`, ` · 已排除 ${nx} 點（如 dumping）`) : '', view);
+  const url = await trkPng(gs, nx ? L(` · ${nx} point(s) excluded (e.g. dumping)`, ` · 已排除 ${nx} 點（如 dumping）`) : '', view, { from, to });
   const f = t => t.slice(5, 16).replace(/[-:]/g, '').replace('T', '-');
   const name = b.s.date + '_批次' + b.s.shift_no + '_軌跡_' + f(from) + '~' + f(to) + '.png';
   await api('file.upload', { sv_id: b.sv.id, track: true, trk_excl: saveExcl ? JSON.stringify(Array.from(excl)) : undefined,
@@ -3453,7 +3455,7 @@ async function trkSave(b, pos, from, to, excl, saveExcl, view) {
   render();
 }
 // view＝產圖視窗地圖的範圍與長寬比：照那個畫面產圖（寬 1400 px，高依比例）；沒給就自動框
-async function trkPng(gs, note, view) {
+async function trkPng(gs, note, view, period) {
   let el, map;
   try {
     el = document.createElement('div');
@@ -3470,7 +3472,7 @@ async function trkPng(gs, note, view) {
       const loaded = Promise.all(layers.filter(l => z >= (l.options.minZoom || 0) && z <= l.options.maxZoom).map(l => new Promise(res => l.once('load', res))));
       layers.forEach(l => l.addTo(map));
       await Promise.race([loaded, new Promise(res => setTimeout(res, 10000))]);
-      const opt = { note, attr: free ? '' : 'Map data ©' + new Date().getFullYear() + ' Google' }, u = await tqCanvasUrl(map, gs, opt);
+      const opt = { note, period, attr: free ? '' : 'Map data ©' + new Date().getFullYear() + ' Google' }, u = await tqCanvasUrl(map, gs, opt);
       layers.forEach(l => map.removeLayer(l));
       return opt.drawn || free ? u : shot(true);
     };
