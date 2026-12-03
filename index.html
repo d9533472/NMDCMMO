@@ -4118,6 +4118,10 @@ function envWasteCats() {
   }).filter(c => c.name);
 }
 const envWasteDensity = name => (envWasteCats().find(c => c.name === name) || { density: ENV_WASTE_DENSITY[String(name).split(/\s+/)[0]] || 1 }).density;
+/** 陸域廢棄物來源（後台設定，每行一個）；陸域紀錄 vessel_id 空白、名稱存 vessel_name */
+const envLandSites = () => lines(S.settings.env_land_sites || '');
+const envIsLand = w => !w.vessel_id;
+const envLandTag = w => envIsLand(w) ? ` <span class="tag blue">${L('Onshore', '陸域')}</span>` : '';
 /** 廢棄物處理排放係數 kg CO₂e／kg（沒設定的類別用內建預設，查無就 0） */
 const envWasteCf = name => { const c = envWasteCats().find(x => x.name === name); return c ? c.cf : ENV_WASTE_CO2[String(name).split(/\s+/)[0]] || 0; };
 const envWasteCo2 = byCat => Object.keys(byCat).reduce((n, k) => n + envNum(byCat[k]) * envWasteCf(k), 0) / 1000;   // t CO₂e
@@ -4142,6 +4146,12 @@ function envSummary(month) {
       inc: E.incidents.filter(x => x.vessel_id === v.id && x.time.slice(0, 7) === month).length,
       noCharter: envOn(v) && bool(v.active) && !bool(v.charter_pending) && !charterList(v).length };
   }).map(r => Object.assign(r, { co2: r.fuelCo2 + r.wasteCo2 })).filter(r => r.due || r.days || r.wasteKg || r.inc || r.noCharter);
+  const lw = {};
+  E.waste.filter(x => envIsLand(x) && x.date.slice(0, 7) === month).forEach(w => {
+    const r = lw[w.vessel_name] || (lw[w.vessel_name] = { name: w.vessel_name, wasteKg: 0, byCat: {} }), it = envWasteItems(w);
+    r.wasteKg += envNum(w.total_kg); Object.keys(it).forEach(k => { r.byCat[k] = (r.byCat[k] || 0) + envNum(it[k]); });
+  });
+  const land = Object.values(lw).sort((a, b) => a.name.localeCompare(b.name)).map(r => Object.assign(r, { wasteCo2: envWasteCo2(r.byCat), co2: envWasteCo2(r.byCat) }));
   const tot = { fuel: 0, water: 0, pob: 0, personDays: 0, co2: 0, fuelCo2: 0, wasteCo2: 0, wasteKg: 0, inc: 0, days: 0, due: 0, missing: 0, byCat: {}, byFuel: {} };
   rows.forEach(r => {
     ['fuel', 'water', 'pob', 'personDays', 'co2', 'fuelCo2', 'wasteCo2', 'wasteKg', 'inc', 'days', 'due'].forEach(k => { tot[k] += r[k]; });
@@ -4149,8 +4159,13 @@ function envSummary(month) {
     Object.keys(r.byCat).forEach(k => { tot.byCat[k] = (tot.byCat[k] || 0) + r.byCat[k]; });
     Object.keys(r.byFuel).forEach(k => { tot.byFuel[k] = (tot.byFuel[k] || 0) + r.byFuel[k]; });
   });
+  tot.seaWasteKg = tot.wasteKg; tot.seaWasteCo2 = tot.wasteCo2; tot.landWasteKg = 0; tot.landWasteCo2 = 0;
+  land.forEach(r => {
+    tot.landWasteKg += r.wasteKg; tot.landWasteCo2 += r.wasteCo2; tot.wasteKg += r.wasteKg; tot.wasteCo2 += r.wasteCo2; tot.co2 += r.co2;
+    Object.keys(r.byCat).forEach(k => { tot.byCat[k] = (tot.byCat[k] || 0) + r.byCat[k]; });
+  });
   tot.inc = E.incidents.filter(x => x.time.slice(0, 7) === month).length;   // 含工地／自填地點（不屬於任何船）
-  return { rows, tot };
+  return { rows, land, tot };
 }
 /** 最近一次會重置的環境事件（Event、Near miss 不算）到今天幾天；沒有事件回傳 null */
 function envZeroDays() {
@@ -4195,7 +4210,7 @@ function renderEnv() {
 }
 function envMonthSel(fn) { return `<select style="width:auto" onchange="ENV.month=this.value;${fn}()">${opts(envMonths(), ENV.month)}</select>`; }
 function envOverview() {
-  const { rows, tot } = envSummary(ENV.month), z = envZeroDays(), kinds = vesselKinds();
+  const { rows, land, tot } = envSummary(ENV.month), z = envZeroDays(), kinds = vesselKinds();
   const cats = Array.from(new Set(envWasteCats().map(c => c.name).concat(Object.keys(tot.byCat)))).filter(k => tot.byCat[k]);
   $('envBody').innerHTML = `
     <div class="toolbar" style="margin-bottom:12px">${envMonthSel('envOverview')}
@@ -4205,18 +4220,20 @@ function envOverview() {
       <div class="stat"><div class="v">${fmtN(tot.fuel, 2)}</div><div class="l">${L('Fuel used (m³)', '用油量 (m³)')}${envFuelTxt(tot.byFuel) ? '<br>' + esc(envFuelTxt(tot.byFuel)) : ''}</div></div>
       <div class="stat"><div class="v">${fmtN(tot.co2, 1)}</div><div class="l">${L('CO₂e estimate (t)', 'CO₂e 估算 (t)')}<br>${L('Fuel', '燃料')} ${fmtN(tot.fuelCo2, 1)} · ${L('Waste', '廢棄物')} ${fmtN(tot.wasteCo2, 2)}</div></div>
       <div class="stat blue"><div class="v">${fmtN(tot.water, 1)}</div><div class="l">${L('Water used (m³)', '用水量 (m³)')}</div></div>
-      <div class="stat amber"><div class="v">${fmtN(tot.wasteKg, 0)}</div><div class="l">${L('Waste (kg)', '廢棄物 (kg)')}</div></div>
+      <div class="stat amber"><div class="v">${fmtN(tot.wasteKg, 0)}</div><div class="l">${L('Waste (kg)', '廢棄物 (kg)')}${tot.landWasteKg ? '<br>' + `${L('Offshore', '海域')} ${fmtN(tot.seaWasteKg, 0)} · ${L('Onshore', '陸域')} ${fmtN(tot.landWasteKg, 0)}` : ''}</div></div>
       <div class="stat ${tot.inc ? 'red' : 'green'}"><div class="v">${tot.inc}</div><div class="l">${L('Incidents this month', '本月環境事件')}</div></div>
       <div class="stat green"><div class="v">${z === null ? '—' : z}</div><div class="l">${L('Days without incident', '連續零事件天數')}</div></div>
       <div class="stat ${tot.missing ? 'red' : 'green'}"><div class="v">${tot.days}/${tot.due}</div><div class="l">${L('Days reported / required', '已填 / 應填天數')}</div></div>
     </div>
     <div class="section"><div class="section-header"><h3>${L('By vessel', '各船統計')} · ${esc(ENV.month)}</h3></div>
-      ${rows.length ? `<div class="table-wrap"><table class="tbl"><tr><th>${L('Vessel', '船名')}</th><th>${L('Reported', '填報')}</th><th>${L('Avg POB', '平均 POB')}</th><th>${L('Person-days', '人天')}</th>
+      ${rows.length || land.length ? `<div class="table-wrap"><table class="tbl"><tr><th>${L('Vessel / site', '船名／地點')}</th><th>${L('Reported', '填報')}</th><th>${L('Avg POB', '平均 POB')}</th><th>${L('Person-days', '人天')}</th>
         <th>${L('Fuel (m³)', '用油 (m³)')}</th><th>${L('Water (m³)', '用水 (m³)')}</th><th>${L('Fuel CO₂ (t)', '燃料 CO₂ (t)')}</th><th>${L('Waste CO₂e (t)', '廢棄物 CO₂e (t)')}</th><th>${L('Total CO₂e (t)', 'CO₂e 合計 (t)')}</th><th>${L('Waste (kg)', '廢棄物 (kg)')}</th><th>${L('Incidents', '事件')}</th></tr>
         ${rows.map(r => `<tr><td><b>${esc(r.v.name)}</b><div class="small muted">${esc(kinds[r.v.kind] || r.v.kind)}${envFuelNames(r.v).length ? ' · ' + esc(envFuelNames(r.v).join(' + ')) : ''}</div></td>
           <td style="white-space:nowrap">${r.noCharter && !r.due ? `<span class="tag amber" title="${L('Set the charter start in Back office › Vessels', '請到後台 › 船舶設定起租日')}">${L('No charter start', '未設起租日')}</span>` :
             `${r.days}/${r.due} ${r.missing.length ? `<span class="tag red" title="${esc(r.missing.join(', '))}">${L('Missing', '缺')} ${r.missing.length}</span>` : (r.due ? '<span class="tag green">✓</span>' : '')}`}</td>
           <td class="mono">${r.pob ? fmtN(r.pob, 1) : '—'}</td><td class="mono">${fmtN(r.personDays, 0)}</td><td class="mono">${fmtN(r.fuel, 2)}${envFuelTxt(r.byFuel) ? `<div class="small muted" style="white-space:nowrap">${esc(envFuelTxt(r.byFuel, '<br>')).replace(/&lt;br&gt;/g, '<br>')}</div>` : ''}</td><td class="mono">${fmtN(r.water, 1)}</td><td class="mono">${fmtN(r.fuelCo2, 2)}</td><td class="mono">${fmtN(r.wasteCo2, 3)}</td><td class="mono"><b>${fmtN(r.co2, 2)}</b></td><td class="mono">${fmtN(r.wasteKg, 1)}</td><td>${r.inc ? `<span class="tag red">${r.inc}</span>` : '—'}</td></tr>`).join('')}
+        ${land.map(r => `<tr><td><b>${esc(biName(r.name))}</b><div class="small muted">${L('Onshore waste', '陸域廢棄物')}</div></td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td>
+          <td class="mono">${fmtN(r.wasteCo2, 3)}</td><td class="mono"><b>${fmtN(r.co2, 2)}</b></td><td class="mono">${fmtN(r.wasteKg, 1)}</td><td>—</td></tr>`).join('')}
         <tr style="font-weight:700"><td>${L('Total', '合計')}</td><td>${tot.days}/${tot.due}</td><td class="mono">${tot.pob ? fmtN(tot.pob, 1) : '—'}</td><td class="mono">${fmtN(tot.personDays, 0)}</td><td class="mono">${fmtN(tot.fuel, 2)}${envFuelTxt(tot.byFuel) ? `<div class="small muted" style="white-space:nowrap">${esc(envFuelTxt(tot.byFuel, '<br>')).replace(/&lt;br&gt;/g, '<br>')}</div>` : ''}</td><td class="mono">${fmtN(tot.water, 1)}</td><td class="mono">${fmtN(tot.fuelCo2, 2)}</td><td class="mono">${fmtN(tot.wasteCo2, 3)}</td><td class="mono">${fmtN(tot.co2, 2)}</td><td class="mono">${fmtN(tot.wasteKg, 1)}</td><td>${tot.inc || '—'}</td></tr></table></div>`
         : `<div class="empty">${L('No vessels to report. Set “Daily environmental report required” and the charter start in Back office › Vessels.', '沒有需填報的船。請到後台 › 船舶勾選「需填每日環保資料」並設定起租日。')}</div>`}</div>
     <div class="grid-2">
@@ -4311,7 +4328,7 @@ function envWaste() {
       <input type="date" style="width:auto" value="${to}" onchange="if(this.value){ENV.wTo=this.value;envWaste()}">
       ${pb('month', L('This month', '本月'))}${pb('last', L('Last month', '上月'))}${pb('q', L('Last 90 days', '近 90 天'))}${pb('year', L('This year', '今年'))}${pb('all', L('All', '全部'))}</div>
     <div class="stat-grid">
-      <div class="stat amber"><div class="v">${fmtN(total, 0)}</div><div class="l">${L('Total waste (kg)', '廢棄物總量 (kg)')}</div></div>
+      <div class="stat amber"><div class="v">${fmtN(total, 0)}</div><div class="l">${L('Total waste (kg)', '廢棄物總量 (kg)')}${list.some(envIsLand) ? '<br>' + L('Offshore', '海域') + ' ' + fmtN(list.filter(w => !envIsLand(w)).reduce((n, w) => n + envNum(w.total_kg), 0), 0) + ' · ' + L('Onshore', '陸域') + ' ' + fmtN(list.filter(envIsLand).reduce((n, w) => n + envNum(w.total_kg), 0), 0) : ''}</div></div>
       <div class="stat red"><div class="v">${fmtN(hazKg, 0)}</div><div class="l">${L('Hazardous (kg)', '有害 (kg)')} · ${pct(hazKg)}</div></div>
       <div class="stat green"><div class="v">${fmtN(catKg - hazKg, 0)}</div><div class="l">${L('Non-hazardous (kg)', '無害 (kg)')} · ${pct(catKg - hazKg)}</div></div>
       <div class="stat blue"><div class="v">${list.length}</div><div class="l">${L('Deliveries', '交運筆數')}</div></div>
@@ -4324,9 +4341,9 @@ function envWaste() {
   <div class="section"><div class="section-header"><div class="toolbar">
       <span class="muted small">${esc(from)} ～ ${esc(to)} · ${list.length} ${L('deliveries', '筆')} · ${fmtN(total, 1)} kg</span></div>
       <div class="toolbar"><button class="btn btn-sm" onclick="envExportWaste()">⬇ CSV</button><button class="btn btn-green btn-sm ew" onclick="envWasteModal()">＋ ${L('Add delivery', '新增交運')}</button></div></div>
-    ${list.length ? `<div class="table-wrap"><table class="tbl"><tr><th>${L('Date', '日期')}</th><th>${L('Vessel', '船名')}</th><th>${L('Method', '處理方式')}</th><th>${L('Total (kg)', '合計 (kg)')}</th><th>${L('Categories', '類別明細')}</th>
+    ${list.length ? `<div class="table-wrap"><table class="tbl"><tr><th>${L('Date', '日期')}</th><th>${L('Vessel / site', '船名／地點')}</th><th>${L('Method', '處理方式')}</th><th>${L('Total (kg)', '合計 (kg)')}</th><th>${L('Categories', '類別明細')}</th>
       <th>${L('Receiver', '清運廠商')}</th><th>${L('Receipt no.', '聯單號碼')}</th><th>${L('Receipt', '聯單')}</th></tr>
-      ${list.map(w => { const it = envWasteItems(w); return `<tr class="click" onclick="envWasteModal('${w.id}')"><td class="mono">${esc(w.date)}</td><td><b>${esc(w.vessel_name)}</b></td><td>${esc(biName(w.method))}</td>
+      ${list.map(w => { const it = envWasteItems(w); return `<tr class="click" onclick="envWasteModal('${w.id}')"><td class="mono">${esc(w.date)}</td><td><b>${esc(biName(w.vessel_name))}</b>${envLandTag(w)}</td><td>${esc(biName(w.method))}</td>
         <td class="mono">${fmtN(envNum(w.total_kg), 1)}</td><td class="small">${(m3 => Object.keys(it).map(k => esc(biName(k)) + ' ' + (m3[k] !== undefined ? fmtN(m3[k], 2) + ' m³ ≈ ' : '') + fmtN(it[k], 1)).join('、'))(envWasteM3(w))}</td><td>${esc(w.receiver)}</td><td class="mono">${esc(w.receipt_no)}</td>
         <td>${w.drive_id ? `<button class="btn btn-sm" onclick="event.stopPropagation();envViewFile('${w.id}')">📎</button>` : `<span class="tag amber">${L('None', '未附')}</span>`}</td></tr>`; }).join('')}</table></div>`
       : `<div class="empty">${L('No waste deliveries in this period', '這段期間沒有廢棄物交運紀錄')}</div>`}</div>`;
@@ -4336,9 +4353,14 @@ function envWasteModal(id) {
   const it = id ? envWasteItems(w) : {}, m3 = id ? envWasteM3(w) : {};
   const cats = Array.from(new Set(envWasteCats().map(c => c.name).concat(Object.keys(it))));
   const methods = lines(S.settings.env_waste_methods); if (w.method && methods.indexOf(w.method) < 0) methods.push(w.method);
-  const vs = S.vessels.filter(v => envOn(v) || v.id === w.vessel_id);
+  const vs = S.vessels.filter(v => envOn(v) || v.id === w.vessel_id), sites = envLandSites();
+  if (id && envIsLand(w) && sites.indexOf(w.vessel_name) < 0) sites.push(w.vessel_name);
+  const src = id ? (w.vessel_id || 'land:' + w.vessel_name) : '';
   const bg = openModal(id ? L('Edit waste delivery', '編輯廢棄物交運') : L('Add waste delivery', '新增廢棄物交運'), `<div class="form-grid">
-    <div class="fg"><label>${L('Vessel', '船名')} *</label><select id="ewV">${opts(vs.map(v => ({ v: v.id, t: v.name })), w.vessel_id, '—')}</select></div>
+    <div class="fg"><label>${L('Source', '來源')} *</label><select id="ewV"><option value="">—</option>
+      <optgroup label="${L('Vessels (offshore)', '船舶（海域）')}">${opts(vs.map(v => ({ v: v.id, t: v.name })), src)}</optgroup>
+      ${sites.length ? `<optgroup label="${L('Onshore sites', '陸域地點')}">${opts(sites.map(p => ({ v: 'land:' + p, t: biName(p) })), src)}</optgroup>` : ''}</select>
+      ${sites.length ? '' : `<span class="small muted">${L('Add onshore sites in Back office › Rules & lists › Environment.', '陸域地點請到後台 › 規則與清單 › 環保統計新增。')}</span>`}</div>
     <div class="fg"><label>${L('Date', '日期')} *</label><input id="ewD" type="date" value="${esc(w.date)}"></div>
     <div class="fg"><label>${L('Method', '處理方式')}</label><select id="ewM">${opts(methods.map(m => ({ v: m, t: biName(m) })), w.method)}</select></div>
     <div class="fg"><label>${L('Port', '港口')}</label><input id="ewP" value="${esc(w.port)}"></div>
@@ -4361,8 +4383,8 @@ function envWasteModal(id) {
         if (ewUnit(i) === 'm3') { items_m3[i.dataset.cat] = i.value.trim(); items[i.dataset.cat] = String(Math.round(ewKg(i) * 1000) / 1000); }
         else items[i.dataset.cat] = i.value.trim();
       });
-      const p = { id: id || '', vessel_id: val(bg, 'ewV'), date: val(bg, 'ewD'), method: val(bg, 'ewM'), port: val(bg, 'ewP'), receiver: val(bg, 'ewR'), receipt_no: val(bg, 'ewN'), remark: val(bg, 'ewRem'), items, items_m3 };
-      if (!p.vessel_id) { toast(L('Select a vessel', '請選船'), 'error'); return false; }
+      const s = val(bg, 'ewV'), p = { id: id || '', vessel_id: /^land:/.test(s) ? '' : s, place: /^land:/.test(s) ? s.slice(5) : '', date: val(bg, 'ewD'), method: val(bg, 'ewM'), port: val(bg, 'ewP'), receiver: val(bg, 'ewR'), receipt_no: val(bg, 'ewN'), remark: val(bg, 'ewRem'), items, items_m3 };
+      if (!s) { toast(L('Select a vessel or onshore site', '請選擇來源（船或陸域地點）'), 'error'); return false; }
       const f = bg.querySelector('#ewF').files[0];
       if (f) {
         let dataUrl = await readAsDataURL(f), name = f.name, mime = f.type || 'application/octet-stream';
@@ -4406,8 +4428,8 @@ async function envDel(action, id, btn, file) {
 function envExportWaste() {
   const cats = envWasteCats().map(c => c.name), list = envWasteList().sort((a, b) => a.date.localeCompare(b.date)), [from, to] = envWasteRange();
   list.forEach(w => Object.keys(envWasteItems(w)).forEach(k => { if (cats.indexOf(k) < 0) cats.push(k); }));
-  const rows = [['日期', '船名', '處理方式', '港口', '清運廠商', '聯單號碼', '合計 (kg)'].concat(cats.map(c => c + ' (kg)')).concat(['以 m³ 填報', '聯單檔案', '備註', '登錄者'])];
-  list.forEach(w => { const it = envWasteItems(w); rows.push([w.date, w.vessel_name, w.method, w.port, w.receiver, w.receipt_no, w.total_kg].concat(cats.map(c => it[c] !== undefined ? it[c] : ''))
+  const rows = [['日期', '船名／陸域地點', '海域／陸域', '處理方式', '港口', '清運廠商', '聯單號碼', '合計 (kg)'].concat(cats.map(c => c + ' (kg)')).concat(['以 m³ 填報', '聯單檔案', '備註', '登錄者'])];
+  list.forEach(w => { const it = envWasteItems(w); rows.push([w.date, w.vessel_name, envIsLand(w) ? '陸域' : '海域', w.method, w.port, w.receiver, w.receipt_no, w.total_kg].concat(cats.map(c => it[c] !== undefined ? it[c] : ''))
     .concat([(m3 => Object.keys(m3).map(k => k + ' ' + m3[k] + ' m³').join('; '))(envWasteM3(w)), w.drive_id ? 'https://drive.google.com/file/d/' + w.drive_id + '/view' : '', w.remark, w.created_by])); });
   downloadCsv('ENV_waste_' + from + '_' + to + '.csv', rows);
 }
@@ -4526,7 +4548,7 @@ function envExportIncidents() {
 }
 /** 月報：每船一列＋合計列，廢棄物依類別展開 */
 function envExportMonth() {
-  const { rows, tot } = envSummary(ENV.month), kinds = { mmo: 'MMO 觀察船', construction: '施工船', support: '支援船' };
+  const { rows, land, tot } = envSummary(ENV.month), kinds = { mmo: 'MMO 觀察船', construction: '施工船', support: '支援船' };
   const cats = envWasteCats().map(c => c.name);
   Object.keys(tot.byCat).forEach(k => { if (cats.indexOf(k) < 0) cats.push(k); });
   const r1 = (x, d) => isFinite(x) ? Math.round(x * Math.pow(10, d)) / Math.pow(10, d) : '';
@@ -4535,6 +4557,8 @@ function envExportMonth() {
   rows.forEach(r => out.push([ENV.month, r.v.name, kinds[r.v.kind] || r.v.kind, r.v.mmsi, charterTxt(r.v, '；'), envFuelNames(r.v).join('＋'), r.due, r.days, r.missing.join(' '),
     r.pob ? r1(r.pob, 1) : '', r1(r.personDays, 0), r1(r.fuel, 3), Object.keys(r.byFuel).map(k => k + ' ' + r1(r.byFuel[k], 3)).join('；'), r1(r.water, 2), r1(r.fuelCo2, 3), r1(r.wasteCo2, 4), r1(r.co2, 3), r1(r.wasteKg, 1)]
     .concat(cats.map(c => r.byCat[c] ? r1(r.byCat[c], 1) : '')).concat([r.inc])));
+  land.forEach(r => out.push([ENV.month, r.name, '陸域', '', '', '', '', '', '', '', '', '', '', '', '', r1(r.wasteCo2, 4), r1(r.co2, 3), r1(r.wasteKg, 1)]
+    .concat(cats.map(c => r.byCat[c] ? r1(r.byCat[c], 1) : '')).concat([''])));
   out.push([ENV.month, '合計', '', '', '', '', tot.due, tot.days, '', tot.pob ? r1(tot.pob, 1) : '', r1(tot.personDays, 0), r1(tot.fuel, 3), Object.keys(tot.byFuel).map(k => k + ' ' + r1(tot.byFuel[k], 3)).join('；'), r1(tot.water, 2), r1(tot.fuelCo2, 3), r1(tot.wasteCo2, 4), r1(tot.co2, 3), r1(tot.wasteKg, 1)]
     .concat(cats.map(c => tot.byCat[c] ? r1(tot.byCat[c], 1) : '')).concat([tot.inc]));
   out.push([]);
@@ -4792,6 +4816,7 @@ function adminSettings() {
         <div class="toolbar" style="margin-top:6px"><button type="button" class="btn btn-green btn-sm" onclick="$('stWasteCats').insertAdjacentHTML('beforeend',envCatRow({name:'',dens:'',haz:false,cfs:''}))">＋ ${L('Add category', '新增類別')}</button></div>
         <span class="small muted">${L('Blank density = built-in estimate for common categories, otherwise 1. Removing a category does not change past records.', '密度留白＝常見類別用內建估計值，其他用 1。刪除類別不會影響已登錄的紀錄。')}<br>${L('Treatment factor blank = built-in default (MOENV carbon-footprint factors; UK DESNZ 2025 or a similar treatment service where MOENV has none — plastics, cooking oil, oil sludge and bilge water are proxies). Enter your own factor to override; 0 = not counted.', '處理排放係數留白＝內建預設（環境部碳足跡排放係數；環境部查無者用英國 DESNZ 2025 或相近處理服務代用，塑膠、廢食用油、油泥、艙底油水為代用值）。有專案指定係數請直接填入覆寫；填 0＝不計。')}</span></div>
       ${ta('env_waste_methods', 'Waste disposal methods', '廢棄物處理方式', '', 4)}
+      ${ta('env_land_sites', 'Onshore waste sources (one per line)', '陸域廢棄物來源地點（每行一個）', L('Waste deliveries can be recorded under a vessel or one of these sites; onshore waste counts in the totals and CO₂e, shown separately as “Onshore”.', '廢棄物交運可記在船或這些地點底下；陸域廢棄物計入總量與 CO₂e，並另列「陸域」小計。'), 3)}
       ${ta('env_incident_types', 'Environmental incident types', '環境事件類型', '', 4)}
       <div class="fg full"><label>${L('Incident locations — vessels (click to edit)', '環境事件地點 — 船舶（點一下可編輯）')}</label>
         <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">${S.vessels.filter(v => bool(v.active)).map(v => `<button type="button" class="btn btn-sm" onclick="vesselModal('${v.id}')">🚢 ${esc(v.name)}</button>`).join('')
@@ -4844,7 +4869,7 @@ function saveSettings(btn) {
     const n = tr.querySelector('.wc-n').value.replace(/[,，]/g, ' ').trim(), d = tr.querySelector('.wc-d').value.trim();
     return n ? [n, d, tr.querySelector('.wc-h').value, tr.querySelector('.wc-f').value.trim()].join(', ') : '';
   }).filter(Boolean).join('\n');
-  ['project_name', 'pre_watch_min', 'alert_zone_m', 'watch_zone_m', 'response_min', 'repre_pause_min', 'mmo_dist_tol_m', 'sites', 'crew_slots', 'scopes', 'species', 'pause_reasons', 'ais_api_url', 'ais_api_key', 'weather_name', 'weather_points', 'weather_wave_limit', 'weather_wind_limit', 'google_maps_key', 'pos_interval_min', 'track_interval_min', 'env_fuels', 'env_waste_methods', 'env_incident_types', 'env_incident_places', 'env_zero_start',
+  ['project_name', 'pre_watch_min', 'alert_zone_m', 'watch_zone_m', 'response_min', 'repre_pause_min', 'mmo_dist_tol_m', 'sites', 'crew_slots', 'scopes', 'species', 'pause_reasons', 'ais_api_url', 'ais_api_key', 'weather_name', 'weather_points', 'weather_wave_limit', 'weather_wind_limit', 'google_maps_key', 'pos_interval_min', 'track_interval_min', 'env_fuels', 'env_waste_methods', 'env_land_sites', 'env_incident_types', 'env_incident_places', 'env_zero_start',
     'dpr_project', 'dpr_client', 'dpr_contractor', 'dpr_company', 'dpr_no_prefix', 'dpr_activities', 'dpr_functions', 'dpr_companies'].forEach(k => { p[k] = $('st_' + k).value.trim(); });
   mut('settings.save', p, L('Settings saved', '設定已儲存'), btn).catch(() => {});
 }
