@@ -3395,14 +3395,16 @@ async function trkDialog(b) {
   const body = `<div class="form-row"><div class="fg"><label>${L('From', '從')}</label>${dt('tiFrom', b.from)}</div><div class="fg"><label>${L('To', '到')}</label>${dt('tiTo', b.to)}</div></div>
     <div class="small muted">${L(`Default is the whole batch. Construction-vessel points more than ${DUMP_M} m from its main working position (e.g. dumping trips) are outlined in red and excluded; click any point to exclude / restore it. Exclusions only hide points in track images — the AIS data is kept.`,
       `預設整批次，可改成其中某段時間。施工船離主要作業位置超過 ${DUMP_M} m 的點（例如去 dumping）以紅框標示並預設排除；點地圖上任一點可切換排除／恢復。排除只是軌跡圖不畫，原始 AIS 資料不會刪除。`)}</div>
-    <div id="tiMap" style="height:460px;border-radius:8px;margin-top:8px"></div>
+    <div class="small" style="margin-top:4px"><b>🔍 ${L('The image uses exactly this map view — zoom and drag to frame it.', '產出的軌跡圖＝下方地圖目前的範圍，可縮放、拖曳調整到想要的畫面。')}</b> <a onclick="this.closest('.modal').__fit()" style="cursor:pointer">${L('Reset view', '重設範圍')}</a></div>
+    <div id="tiMap" style="height:520px;border-radius:8px;margin-top:8px"></div>
     <div class="toolbar" style="margin-top:8px;align-items:center"><span id="tiInfo" class="small" style="flex:1"></span>
       <button class="btn btn-sm" id="tiOdd">${L('Exclude all flagged', '排除所有異常點')}</button><button class="btn btn-sm" id="tiClr">${L('Exclude none', '全部不排除')}</button></div>`;
   const bg = openModal('🗺 ' + L('Create track image', '產生軌跡圖'), body, { wide: true, noFocus: true, saveText: L('Create & save to folder', '產生並存入資料夾'), onSave: async () => {
     const from = val(bg, 'tiFrom'), to = val(bg, 'tiTo');
     if (!from || !to || from >= to || from < b.from || to > b.to) { toast(L('Choose a period inside the batch', '請選批次內的時段（開始要早於結束）'), 'error'); return false; }
     showLoading(L('Creating track image…', '產生軌跡圖中…'));
-    try { await trkSave(b, pos, from, to, excl, true); }
+    const sz = map.getSize();
+    try { await trkSave(b, pos, from, to, excl, true, { bounds: map.getBounds(), ratio: sz.y / sz.x }); }
     catch (e) { toast(e.message, 'error'); return false; }
     finally { hideLoading(); }
   } });
@@ -3422,19 +3424,27 @@ async function trkDialog(b) {
     });
     const n = f => inR.filter(p => f.has(trkKey(p))).length;
     bg.querySelector('#tiInfo').textContent = L(`${inR.length} points · ${n(odd)} flagged · ${n(excl)} excluded`, `${inR.length} 點 · 異常 ${n(odd)} 點 · 排除 ${n(excl)} 點`);
-    if (fit && inR.length) map.fitBounds(L_.latLngBounds(inR.map(p => [+p.lat, +p.lon])).pad(0.1), { maxZoom: 15 });
+    if (fit) trkFit(map, gs);
   };
   ['tiFrom', 'tiTo'].forEach(id => { bg.querySelector('#' + id).onchange = () => draw(true); });
   bg.querySelector('#tiOdd').onclick = () => { odd.forEach(k => excl.add(k)); draw(); };
   bg.querySelector('#tiClr').onclick = () => { excl.clear(); draw(); };
+  bg.querySelector('.modal').__fit = () => trkFit(map, tqGroups(trkPick(pos, val(bg, 'tiFrom'), val(bg, 'tiTo'), excl)));
   setTimeout(() => { map.invalidateSize(); draw(true); }, 50);
 }
+// 預設範圍：軌跡（不含排除點）＋最近一小段岸邊，留白很少，軌跡撐滿畫面
+function trkFit(map, gs) {
+  const pts = gs.flatMap(g => g.pts.map(p => [+p.lat, +p.lon]));
+  if (!pts.length) return;
+  const land = tqLand(pts);
+  map.fitBounds(L_.latLngBounds(land ? pts.concat([land]) : pts).pad(0.04), { maxZoom: 15 });
+}
 // 產生 PNG 上傳；檔名帶時段，同時段重產會取代舊檔，不同時段都保留
-async function trkSave(b, pos, from, to, excl, saveExcl) {
+async function trkSave(b, pos, from, to, excl, saveExcl, view) {
   const gs = tqColors(tqGroups(trkPick(pos, from, to, excl)));
   if (!gs.length) throw new Error(L('No AIS positions for this period — no track image created.', '這段時間沒有 AIS 船位，無法產生軌跡圖。'));
   const nx = pos.filter(p => p.time >= from && p.time <= to + ':59' && excl.has(trkKey(p))).length;
-  const url = await trkPng(gs, nx ? L(` · ${nx} point(s) excluded (e.g. dumping)`, ` · 已排除 ${nx} 點（如 dumping）`) : '');
+  const url = await trkPng(gs, nx ? L(` · ${nx} point(s) excluded (e.g. dumping)`, ` · 已排除 ${nx} 點（如 dumping）`) : '', view);
   const f = t => t.slice(5, 16).replace(/[-:]/g, '').replace('T', '-');
   const name = b.s.date + '_批次' + b.s.shift_no + '_軌跡_' + f(from) + '~' + f(to) + '.png';
   await api('file.upload', { sv_id: b.sv.id, track: true, trk_excl: saveExcl ? JSON.stringify(Array.from(excl)) : undefined,
@@ -3442,16 +3452,18 @@ async function trkSave(b, pos, from, to, excl, saveExcl) {
   toast(L('Track image saved to the batch folder', '軌跡圖已存入批次資料夾'));
   render();
 }
-async function trkPng(gs, note) {
+// view＝產圖視窗地圖的範圍與長寬比：照那個畫面產圖（寬 1400 px，高依比例）；沒給就自動框
+async function trkPng(gs, note, view) {
   let el, map;
   try {
     el = document.createElement('div');
-    el.style.cssText = 'position:fixed;left:-3000px;top:0;width:1400px;height:940px';
+    const H = view ? Math.round(Math.min(1400, Math.max(500, 1400 * view.ratio))) : 940;
+    el.style.cssText = 'position:fixed;left:-3000px;top:0;width:1400px;height:' + H + 'px';
     document.body.appendChild(el);
     // zoomSnap 0.25：縮放不用跳整級，軌跡能撐滿畫面；範圍＝所有船的軌跡＋最近的一小段陸地
-    map = L_.map(el, { zoomControl: false, attributionControl: false, fadeAnimation: false, zoomAnimation: false, zoomSnap: 0.25 });
+    map = L_.map(el, { zoomControl: false, attributionControl: false, fadeAnimation: false, zoomAnimation: false, zoomSnap: view ? 0 : 0.25 });
     const pts = gs.flatMap(g => g.pts.map(p => [+p.lat, +p.lon])), land = tqLand(pts);
-    map.fitBounds(L_.latLngBounds(land ? pts.concat([land]) : pts).pad(0.08), { maxZoom: 14 });
+    if (view) map.fitBounds(view.bounds); else map.fitBounds(L_.latLngBounds(land ? pts.concat([land]) : pts).pad(0.04), { maxZoom: 15 });
     // 有 Google 金鑰就用 Google 底圖；圖磚畫不進圖片（被擋）就改回免費底圖重畫
     const shot = async free => {
       const layers = seaLayers(undefined, free), z = Math.round(map.getZoom());   // 只等這個縮放級別會顯示的圖層載完
