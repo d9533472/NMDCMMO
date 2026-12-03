@@ -10,7 +10,7 @@
 // 角色：admin（全部，固定）＋後台自訂角色（Roles 表，勾選 PERMS 裡的功能）；預設 mmo（填報批次）、viewer（唯讀共用帳號）
 // ============================================================
 
-const VERSION = '1.10.14';
+const VERSION = '1.10.15';
 // 自動編號的批次從 10 號開始（1–9 號是年初作業，之後手動補登）
 const FIRST_AUTO_SHIFT_NO = 10;
 const ROOT_FOLDER_ID = '1uVkbv4tndRVERhrHmHUzaTvPlHaFV4em';
@@ -23,7 +23,7 @@ const SCHEMAS = {
   Settings: ['key','value'],
   Vessels: ['id','name','kind','mmsi','imo','type','operator','remark','active','sort','created_at','updated_at',
     'last_lat','last_lon','last_fix','last_speed','last_course','last_fetch','last_error','tracking','track_id',
-    'charter_start','charter_end','fuel_type','env_report','charters'],
+    'charter_start','charter_end','fuel_type','env_report','charters','fuel_type2','charter_pending'],
   Tracks: ['id','vessel_id','vessel_name','mmsi','start','end','interval_min','started_by','stopped_by','remark'],
   Observers: ['id','name','role','company','phone','cert_no','remark','active','created_at','updated_at'],
   UploadItems: ['id','kind','name_zh','name_en','required','cond','active','sort','note'],
@@ -38,7 +38,7 @@ const SCHEMAS = {
   Files: ['id','shift_id','sv_id','item_id','item_name','kind','drive_id','name','mime','size','thumb','uploaded_by','uploaded_at','slot'],
   AuditLog: ['time','user','role','action','target','detail','ok','error'],
   // 離岸環保統計（只有管理員看得到，不放進共用快取）
-  EnvDaily: ['id','vessel_id','vessel_name','date','pob','fuel_used_m3','water_used_m3','remark',
+  EnvDaily: ['id','vessel_id','vessel_name','date','pob','fuel_used_m3','fuel2_used_m3','water_used_m3','remark',
     'updated_by','updated_at'],
   EnvWaste: ['id','vessel_id','vessel_name','date','method','receiver','port','receipt_no','items','items_m3','total_kg','drive_id','file_name','file_mime','remark',
     'created_by','created_at','updated_by','updated_at'],
@@ -260,7 +260,7 @@ const ROUTES = {
   'track.delete': (u, p) => deleteTracks_(u, p),
 
   'vessel.save': (u, p) => saveMaster_('Vessels', p, ['name','kind','mmsi','imo','type','operator','remark','active','sort',
-    'charter_start','charter_end','fuel_type','env_report','charters'], ['name','kind']),
+    'charter_start','charter_end','fuel_type','env_report','charters','fuel_type2','charter_pending'], ['name','kind']),
   'vessel.delete': (u, p) => p.cascade ? deleteVesselCascade_(u, p.id) : deleteMaster_('Vessels', p.id),
   'vessel.refs': (u, p) => vesselRefs_(p.id),
   'observer.save': (u, p) => saveMaster_('Observers', p, ['name','role','company','phone','cert_no','remark','active'], ['name']),
@@ -1698,7 +1698,7 @@ function envVessel_(id) {
   return v;
 }
 function envDate_(d) { d = str_(d); if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) fail_('Date is required'); return d; }
-const ENV_DAILY_NUM = ['pob','fuel_used_m3','water_used_m3'];
+const ENV_DAILY_NUM = ['pob','fuel_used_m3','fuel2_used_m3','water_used_m3'];
 /** 每日填報：一次存多艘船；同船同日已有就更新，整列清空就刪除 */
 function envDailySave_(u, p) {
   const rows = Array.isArray(p.rows) ? p.rows : [p];
