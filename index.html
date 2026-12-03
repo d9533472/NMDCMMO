@@ -3235,8 +3235,9 @@ async function tqPng(btn) {
   } catch (e) { toast(e.message, 'error'); }
   btn.disabled = false;
 }
-async function tqCanvasUrl(map, gs) {
+async function tqCanvasUrl(map, gs, opt = {}) {
   const el = map.getContainer(), box = el.getBoundingClientRect();
+  opt.drawn = 0;
   const scale = 2, W = box.width, H = box.height, top = 88;
   const c = document.createElement('canvas');
   c.width = W * scale; c.height = (H + top) * scale;
@@ -3249,7 +3250,7 @@ async function tqCanvasUrl(map, gs) {
     const rc = t.getBoundingClientRect();
     if (rc.right < box.left || rc.left > box.right || rc.bottom < box.top || rc.top > box.bottom) return res();
     const im = new Image(); im.crossOrigin = 'anonymous';
-    im.onload = () => { try { g.drawImage(im, rc.left - box.left, rc.top - box.top + top, rc.width, rc.height); } catch (e) {} res(); };
+    im.onload = () => { try { g.drawImage(im, rc.left - box.left, rc.top - box.top + top, rc.width, rc.height); opt.drawn++; } catch (e) {} res(); };
     im.onerror = () => res();
     im.src = t.src;
   })));
@@ -3319,8 +3320,28 @@ async function tqCanvasUrl(map, gs) {
     g.fillStyle = grad; g.fillRect(lx, 73, 28, 5); lx += 34;
     g.fillStyle = '#334'; const t = gr.v.name + ' ' + gr.dist.toFixed(1) + ' nm'; g.fillText(t, lx, 80); lx += g.measureText(t).width + 16;
   });
-  g.textAlign = 'right'; g.font = '10px Inter,sans-serif'; g.fillStyle = '#556'; g.fillText('Map: Esri, GEBCO, NOAA', W - 6, H + top - 6);
+  g.textAlign = 'right'; g.font = '10px Inter,sans-serif'; g.fillStyle = '#556'; g.fillText(opt.attr || 'Map: Esri, GEBCO, NOAA', W - 6, H + top - 6);
   try { return c.toDataURL('image/png'); } catch (e) { throw new Error(L('The map tiles block image export — use PDF instead.', '底圖不允許匯出圖片，請改用 PDF。')); }
+}
+// 台灣本島＋澎湖粗略海岸線（lat, lon），只用來找離軌跡最近的陸地，讓軌跡圖帶到一點岸邊當參考
+const TW_COAST = [[[25.30, 121.54], [25.15, 121.75], [25.01, 122.00], [24.85, 121.84], [24.59, 121.87], [24.00, 121.63], [23.50, 121.50], [22.75, 121.17], [22.40, 120.90],
+  [21.90, 120.85], [21.95, 120.70], [22.36, 120.58], [22.62, 120.27], [23.00, 120.13], [23.15, 120.05], [23.37, 120.14], [23.70, 120.16], [23.93, 120.31], [24.07, 120.40],
+  [24.27, 120.50], [24.40, 120.58], [24.50, 120.67], [24.62, 120.75], [24.80, 120.92], [24.93, 121.00], [25.06, 121.12], [25.12, 121.30], [25.18, 121.41], [25.30, 121.54]],
+  [[23.66, 119.60], [23.57, 119.68], [23.53, 119.58], [23.58, 119.52], [23.66, 119.60]]];
+// 回傳要多框進去的陸地點（最近海岸再往內陸一點）；離岸超過 60 km 就不框，免得軌跡被縮到看不見
+function tqLand(pts) {
+  if (!pts.length) return null;
+  const c = pts.reduce((a, p) => [a[0] + p[0] / pts.length, a[1] + p[1] / pts.length], [0, 0]), k = Math.cos(c[0] * Math.PI / 180);
+  let best = null, bd = Infinity;
+  TW_COAST.forEach(ring => ring.slice(1).forEach((b, i) => {
+    const a = ring[i], ax = (a[1] - c[1]) * k, ay = a[0] - c[0], bx = (b[1] - c[1]) * k, by = b[0] - c[0];
+    const dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)));
+    const x = ax + t * dx, y = ay + t * dy, d = x * x + y * y;
+    if (d < bd) { bd = d; best = [y, x]; }
+  }));
+  if (!best || Math.sqrt(bd) * 111 > 60) return null;
+  const f = 1 + Math.min(0.25, 3 / 111 / Math.sqrt(bd || 1e-6));   // 再往內陸約 3 km（最多多 25%）
+  return [c[0] + best[0] * f, c[1] + best[1] / k * f];
 }
 // 軌跡圖存進批次資料夾的「軌跡」：整批次一張＝施工船＋本批次所有 MMO 船，最早預觀測開始到最晚實際觀測結束
 async function trackImage(svId, auto) {
@@ -3335,15 +3356,23 @@ async function trackImage(svId, auto) {
     const gs = tqColors(tqGroups(r.positions));
     if (!gs.length) throw new Error(L('No AIS positions for this period — no track image created.', '這段時間沒有 AIS 船位，無法產生軌跡圖。'));
     el = document.createElement('div');
-    el.style.cssText = 'position:fixed;left:-3000px;top:0;width:1000px;height:640px';
+    el.style.cssText = 'position:fixed;left:-3000px;top:0;width:1400px;height:940px';
     document.body.appendChild(el);
-    map = L_.map(el, { zoomControl: false, attributionControl: false, fadeAnimation: false, zoomAnimation: false });
-    map.fitBounds(L_.latLngBounds(gs.flatMap(g => g.pts.map(p => [+p.lat, +p.lon]))).pad(0.25), { maxZoom: 13 });
-    const layers = seaLayers(undefined, true), z = Math.round(map.getZoom());   // 只等這個縮放級別會顯示的圖層載完
-    const loaded = Promise.all(layers.filter(l => z >= (l.options.minZoom || 0) && z <= l.options.maxZoom).map(l => new Promise(res => l.once('load', res))));
-    layers.forEach(l => l.addTo(map));
-    await Promise.race([loaded, new Promise(res => setTimeout(res, 8000))]);
-    const url = await tqCanvasUrl(map, gs);
+    // zoomSnap 0.25：縮放不用跳整級，軌跡能撐滿畫面；範圍＝所有船的軌跡＋最近的一小段陸地
+    map = L_.map(el, { zoomControl: false, attributionControl: false, fadeAnimation: false, zoomAnimation: false, zoomSnap: 0.25 });
+    const pts = gs.flatMap(g => g.pts.map(p => [+p.lat, +p.lon])), land = tqLand(pts);
+    map.fitBounds(L_.latLngBounds(land ? pts.concat([land]) : pts).pad(0.08), { maxZoom: 14 });
+    // 有 Google 金鑰就用 Google 底圖；圖磚畫不進圖片（被擋）就改回免費底圖重畫
+    const shot = async free => {
+      const layers = seaLayers(undefined, free), z = Math.round(map.getZoom());   // 只等這個縮放級別會顯示的圖層載完
+      const loaded = Promise.all(layers.filter(l => z >= (l.options.minZoom || 0) && z <= l.options.maxZoom).map(l => new Promise(res => l.once('load', res))));
+      layers.forEach(l => l.addTo(map));
+      await Promise.race([loaded, new Promise(res => setTimeout(res, 10000))]);
+      const opt = { attr: free ? '' : 'Map data ©' + new Date().getFullYear() + ' Google' }, u = await tqCanvasUrl(map, gs, opt);
+      layers.forEach(l => map.removeLayer(l));
+      return opt.drawn || free ? u : shot(true);
+    };
+    const url = await shot(!(await gmapSession()));
     await api('file.upload', { sv_id: svId, track: true, file: { name: s.date + '_批次' + s.shift_no + '_軌跡.png', mime: 'image/png', data: url.slice(url.indexOf(',') + 1) } }, { reload: true });
     toast(L('Track image saved to the batch folder', '軌跡圖已存入批次資料夾'));
     render();
