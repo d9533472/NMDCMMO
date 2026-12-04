@@ -10,7 +10,7 @@
 // 角色：admin（全部，固定）＋後台自訂角色（Roles 表，勾選 PERMS 裡的功能）；預設 mmo（填報批次）、viewer（唯讀共用帳號）
 // ============================================================
 
-const VERSION = '1.10.18';
+const VERSION = '1.10.19';
 // 自動編號的批次從 10 號開始（1–9 號是年初作業，之後手動補登）
 const FIRST_AUTO_SHIFT_NO = 10;
 const ROOT_FOLDER_ID = '1uVkbv4tndRVERhrHmHUzaTvPlHaFV4em';
@@ -1506,7 +1506,7 @@ function extPositions_(p) {
     const rec = { lat: lat, lon: lon, speed: num(v.last_speed), course: num(v.last_course), fix: tms_(v.last_fix) || null, fetched: tms_(v.last_fetch) || null };
     if (!prev || (rec.fetched || 0) > (prev.fetched || 0)) out[m] = rec;
   });
-  return { positions: out };
+  return { positions: out, gmap_key: str_(settings_().google_maps_key) };   // OPTS 地圖共用同一把 Google 金鑰
 }
 /** 時間觸發（setup 建立）：每 5 分鐘檢查哪些船到期要更新 */
 function positionTick() {
