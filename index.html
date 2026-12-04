@@ -820,13 +820,10 @@ async function pendSend(extra) {
   if (r.error) throw new Error(trErr(r.error));
   return extra ? r.results[r.results.length - 1] : r;
 }
-// 上傳後才做的事：開始預觀測的船抓天氣、整批次結束觀測的產生軌跡圖（都要網路）
+// 上傳後才做的事：開始預觀測的船抓天氣（要網路）。軌跡圖不自動產生，只在按「產生軌跡圖」時做
 function afterUpload(done) {
   const svOps = done.filter(o => o.action === 'sv.save');
   svOps.forEach(o => { const sv = S.svs.find(x => x.id === o.payload.id); if (o.payload.pre_start && sv && !sv.weather) fetchWeather(sv.id, true); });
-  const ends = {};
-  svOps.forEach(o => { const sv = o.payload.work_end && S.svs.find(x => x.id === o.payload.id); if (sv) ends[sv.shift_id] = sv.id; });
-  (async () => { for (const k in ends) await trackImage(ends[k], true); })();
 }
 /** 手動「立即同步」（離開前、提示列按鈕）：等背景同步做完再送剩下的 */
 async function pendSave(btn) {
@@ -2885,7 +2882,7 @@ function uploadGrid(sv, ed) {
       <div class="files" style="margin-top:6px">${noSlot.map(f => `<div class="file">🖼<a onclick="viewFile('${f.id}')" title="${esc(f.name)}">${esc(f.name)}</a>${ed ? `<button class="btn btn-sm w" style="padding:1px 6px" onclick="delFile('${f.id}')">×</button>` : ''}</div>`).join('')}</div></div>` : '') +
     head('🗺', L('Track images (construction vessel + all MMO vessels; whole batch or a chosen period)', '軌跡圖（施工船＋所有 MMO 船；整批次或自選時段，可產生多張）')) +
     `<div class="files" style="margin-bottom:8px">${trk.map(f => `<div class="file">🖼<a onclick="viewFile('${f.id}')" title="${esc(f.name)}">${esc(f.name)}</a><span class="muted">${fmtSize(f.size)}</span>${ed ? `<button class="btn btn-sm w" style="padding:1px 6px" onclick="delFile('${f.id}')">×</button>` : ''}</div>`).join('')}</div>
-    ${!trk.length && !allEnded ? `<div class="small muted">${L('Created automatically once every MMO vessel in this batch has ended the observation.', '本批次所有 MMO 船都結束實際觀測後自動產生。')}</div>` : ''}
+    ${!trk.length && !allEnded ? `<div class="small muted">${L('Available once every MMO vessel in this batch has ended the observation (press “Create track image”).', '本批次所有 MMO 船都結束實際觀測後，可按「產生軌跡圖」產生。')}</div>` : ''}
     ${ed && allEnded ? `<button class="btn btn-sm w" onclick="trackImage('${sv.id}')">🗺 ${trk.length ? L('Create another track image', '再產生一張軌跡圖') : L('Create track image', '產生軌跡圖')}</button>` : ''}`;
 }
 function fmtSize(n) { n = Number(n) || 0; return n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
@@ -3373,16 +3370,11 @@ function trkPick(pos, from, to, excl) {
   });
   return out;
 }
-async function trackImage(svId, auto) {
+async function trackImage(svId) {
   const b = trkBatch(svId);
   if (!b || !L_) return;
-  if (!b.ended) { if (!auto) toast(L('Every MMO vessel in this batch must end the observation first', '本批次所有 MMO 船都結束實際觀測後才能產生'), 'error'); return; }
-  if (!auto) return trkDialog(b);
-  // 整批結束時自動產生：整批次時段，只套用之前確認過的排除點
-  showLoading(L('Creating track image…', '產生軌跡圖中…'));
-  try { const r = await api('pos.list', { vessel_ids: b.ids, from: b.from, to: b.to }); await trkSave(b, r.positions, b.from, b.to, new Set(trkExclSaved(b.s) || []), false); }
-  catch (e) { toast(e.message, 'error'); }
-  finally { hideLoading(); }
+  if (!b.ended) return toast(L('Every MMO vessel in this batch must end the observation first', '本批次所有 MMO 船都結束實際觀測後才能產生'), 'error');
+  return trkDialog(b);
 }
 // 選時段＋確認異常點：地圖上點一下船位就切換排除／恢復
 async function trkDialog(b) {
