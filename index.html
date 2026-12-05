@@ -414,6 +414,8 @@ body.has-pend #content{padding-bottom:96px}
 .dpr-hsse{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 16px;padding:12px 16px}
 .dpr-sub{font-weight:700;font-size:13px;color:var(--navy);margin-bottom:6px}
 .dpr-cnt td{padding:4px 6px;vertical-align:middle}
+.dpr-bar{margin:-20px -20px 12px;position:sticky;top:var(--header-h);z-index:900;background:var(--bg,#f4f6f9);padding:10px 20px;border-bottom:1px solid var(--border);box-shadow:0 4px 10px -6px rgba(0,32,56,.18)}
+@media (max-width:900px){.dpr-bar{margin:-14px -14px 10px;padding:8px 14px}}
 .dpr-head .fg>div{font-size:13.5px;padding:8px 0}
 @media (max-width:900px){.dpr-hsse{grid-template-columns:1fr}}
 .dpr-print{display:none}
@@ -3790,7 +3792,7 @@ function dprEditor() {
   const tot = dprActsTotal(), pob = d.personnel.filter(p => String(p.name || '').trim()).length;
   const head = (n, en, zh, right) => `<div class="section-header"><h3>${n}) ${zh} ${en}</h3>${right ? `<div class="toolbar">${right}</div>` : ''}</div>`;
   $('content').innerHTML = `
-    <div class="toolbar" style="margin-bottom:12px;position:sticky;top:0;z-index:5;background:var(--bg,#f4f6f9);padding:8px 0">
+    <div class="toolbar dpr-bar">
       <button class="btn btn-sm" onclick="dprBack()">◀ ${L('List', '清單')}</button>
       <b style="margin-right:auto">${esc(v.name)} · ${esc(c.date)} ${c.status === 'done' ? `<span class="tag green">${L('Completed', '已完成')}</span>` : `<span class="tag amber">${L('Draft', '草稿')}</span>`}
         ${c.id ? '' : `<span class="tag red">${L('Not saved yet', '尚未儲存')}</span>`}</b>
