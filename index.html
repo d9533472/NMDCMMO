@@ -79,7 +79,15 @@ body:not(.admin) .adm{display:none!important}
 .nav-item:hover{background:rgba(255,255,255,.06);color:#fff}
 .nav-item.active{background:rgba(0,176,80,.14);color:#fff;border-left-color:var(--green);font-weight:600}
 .nav-item .ico{width:18px;text-align:center}
-.nav-item .badge{margin-left:auto;background:var(--danger);color:#fff;font-size:10px;padding:1px 7px;border-radius:9px;font-weight:600}
+.nav-item .badge,.nav-gh .badge{margin-left:auto;background:var(--danger);color:#fff;font-size:10px;padding:1px 7px;border-radius:9px;font-weight:600;letter-spacing:0}
+/* 左側分區：標題可收合（目前所在的分區一定展開） */
+.nav-group+.nav-group{margin-top:6px;border-top:1px solid rgba(255,255,255,.08);padding-top:4px}
+.nav-gh{display:flex;align-items:center;gap:6px;padding:10px 18px 6px;font-size:11.5px;font-weight:700;letter-spacing:.08em;color:#8fa3bb;cursor:pointer;user-select:none}
+.nav-gh:hover{color:#fff}
+.nav-gh .car{display:inline-block;width:10px;font-size:9px;transition:transform .15s}
+.nav-group.closed .car{transform:rotate(-90deg)}
+.nav-group.closed .nav-items{display:none}
+.nav-items .nav-item{padding-left:24px}
 .sidebar-foot{padding:12px 18px;border-top:1px solid rgba(255,255,255,.1);font-size:11px;color:#9fb1c6;line-height:1.6}
 .main{margin-left:var(--sidebar-w);min-height:100vh;display:flex;flex-direction:column}
 .header{height:var(--header-h);background:#fff;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:0 20px;position:sticky;top:0;z-index:1000;gap:10px}
@@ -1148,6 +1156,10 @@ function go(page, shiftId, svId, force) {
     confirmBox(L('Discard unsaved changes to this DPR?', '這份 DPR 還沒儲存，確定離開？'), L('Discard', '放棄'), true).then(ok => { if (ok) { DPR.dirty = false; go(page, shiftId, svId); } });
     return;
   }
+  if (!force && PAGE === 'env' && page !== 'env' && ENV.dirty) {
+    confirmBox(L('Discard unsaved daily entries?', '每日填報還沒儲存，確定離開？'), L('Discard', '放棄'), true).then(ok => { if (ok) { ENV.dirty = false; go(page, shiftId, svId, true); } });
+    return;
+  }
   if (!canPage(page)) return;   // 例：船員看得到儀表板但不能進批次明細
   if (page === 'dpr') DPR.cur = null;
   PAGE = page;
@@ -1164,13 +1176,10 @@ function render() {
   pendBar();
   distAlertCheck();
   $('sideProject').textContent = S.settings.project_name || '';
-  const missingCount = S.svs.filter(x => x.checks.missing.length && (x.checks.status === 'done' || shiftClosed(shiftOf(x.shift_id)))).length;
   document.body.classList.toggle('viewer', !can('shift.edit'));
   document.body.classList.toggle('no-envedit', !can('env.edit'));
   document.body.classList.toggle('admin', can('settings'));   // .adm：重建總表（summary.rebuild）
-  $('nav').innerHTML = PAGES.filter(p => canPage(p.id)).map(p =>
-    `<div class="nav-item ${PAGE === p.id || (PAGE === 'shift' && p.id === 'shifts') ? 'active' : ''}" onclick="go('${p.id}')"><span class="ico">${p.ico}</span>${L(p.en, p.zh)}
-      ${p.id === 'shifts' && missingCount ? `<span class="badge" title="${L('Completed vessels with missing uploads', '已完工但缺件')}">${missingCount}</span>` : ''}</div>`).join('');
+  renderNav();
   $('sideFoot').innerHTML = `v${esc(S.version)} · ${L('TCO Manual 4th ed.', '作業手冊第四版')}<br>${L('Pre-watch', '預觀測')} ${settingsNum('pre_watch_min', 30)} min · ${L('Alert zone', '警戒區')} ${settingsNum('alert_zone_m', 750)} m<br><span id="visitCnt"></span>`;
   showVisits();
   viewAsBox();
@@ -1182,6 +1191,48 @@ function render() {
   if (!canPage(PAGE)) PAGE = (PAGES.find(p => canPage(p.id)) || {}).id || '';
   if (!PAGE) { setTitle(''); $('content').innerHTML = `<div class="section"><div class="empty">${L('Your account has no pages enabled. Ask an administrator to set up your role.', '這個帳號沒有開放任何頁面，請管理員到後台設定角色權限。')}</div></div>`; return; }
   (P[PAGE] || renderDashboard)();
+}
+// ---- 左側選單：鯨豚觀察／離岸環保（環保統計各分頁）／其他（後台各分頁），分區可收合 ----
+const ADMIN_ICO = { vessels: '🚢', observers: '👤', items: '📎', settings: '🧾', users: '🔑', audit: '📜', reset: '🧹' };
+let NAV_CLOSED;
+function navClosed() {
+  if (!NAV_CLOSED) { try { NAV_CLOSED = new Set(JSON.parse(localStorage.getItem('mmo_nav_closed') || '[]')); } catch (e) { NAV_CLOSED = new Set(); } }
+  return NAV_CLOSED;
+}
+function navGroups() {
+  return [
+    { id: 'mmo', en: 'Marine mammal observation', zh: '鯨豚觀察',
+      items: PAGES.filter(p => p.id !== 'env' && p.id !== 'admin' && canPage(p.id)).map(p => ({ page: p.id, ico: p.ico, en: p.en, zh: p.zh })) },
+    { id: 'env', en: 'Offshore environment', zh: '離岸環保',
+      items: canPage('env') ? envTabs().map(t => ({ page: 'env', sub: t[0], ico: t[3], en: t[1], zh: t[2] })) : [] },
+    { id: 'other', en: 'Other (back office)', zh: '其他（後台）',
+      items: canPage('admin') ? adminTabs().map(t => ({ page: 'admin', sub: t[0], ico: ADMIN_ICO[t[0]] || '⚙️', en: t[1], zh: t[2] })) : [] }
+  ].filter(g => g.items.length);
+}
+function renderNav() {
+  if (!envTabs().some(t => t[0] === ENV.tab)) ENV.tab = 'overview';
+  const at = adminTabs(); if (at.length && !at.some(t => t[0] === ADMIN_TAB)) ADMIN_TAB = at[0][0];
+  const missingCount = S.svs.filter(x => x.checks.missing.length && (x.checks.status === 'done' || shiftClosed(shiftOf(x.shift_id)))).length;
+  const badge = missingCount ? `<span class="badge" title="${L('Completed vessels with missing uploads', '已完工但缺件')}">${missingCount}</span>` : '';
+  const isOn = it => (PAGE === it.page || (PAGE === 'shift' && it.page === 'shifts')) && (!it.sub || it.sub === (it.page === 'env' ? ENV.tab : ADMIN_TAB));
+  $('nav').innerHTML = navGroups().map(g => {
+    const here = g.items.some(isOn), closed = !here && navClosed().has(g.id);
+    return `<div class="nav-group ${closed ? 'closed' : ''}"><div class="nav-gh" onclick="navToggle('${g.id}')"><span class="car">▼</span>${L(g.en, g.zh)}${closed && g.id === 'mmo' ? badge : ''}</div>
+      <div class="nav-items">${g.items.map(it => `<div class="nav-item ${isOn(it) ? 'active' : ''}" onclick="navGo('${it.page}','${it.sub || ''}')"><span class="ico">${it.ico}</span>${L(it.en, it.zh)}
+        ${it.page === 'shifts' ? badge : ''}</div>`).join('')}</div></div>`;
+  }).join('');
+}
+function navToggle(id) {
+  const c = navClosed();
+  if (c.has(id)) c.delete(id); else c.add(id);
+  try { localStorage.setItem('mmo_nav_closed', JSON.stringify(Array.from(c))); } catch (e) {}
+  renderNav();
+}
+/** 選單點子頁：環保統計切分頁、後台切頁籤，其他直接換頁 */
+function navGo(page, sub) {
+  if (page === 'env' && sub) { if (PAGE === 'env') return envTab(sub); ENV.tab = sub; }
+  if (page === 'admin' && sub) { ADMIN_TAB = sub; if (PAGE === 'admin') { document.body.classList.remove('nav-open'); render(); window.scrollTo(0, 0); return; } }
+  go(page);
 }
 function setSync(on, failed) {
   const el = $('liveTxt'); if (!el) return;
@@ -4237,28 +4288,31 @@ function envCmp(d, cur, pre) {
   const col = !s || !d.good ? 'var(--muted)' : s * d.good > 0 ? 'var(--green)' : 'var(--danger)';
   return `<div class="small" style="margin-top:6px;color:${col}">${s > 0 ? '▲' : s < 0 ? '▼' : '＝'} ${txt}<span class="muted"> · ${L('prev.', '前期')} ${fmtN(pre, d.dec)}</span></div>`;
 }
-/** 環保統計頁最上面的 KPI 列：選區間、跟前一期比較；點卡片跳到對應分頁 */
+/** KPI 卡片（只在 KPI 總覽）：跟前一期比較；點卡片跳到對應分頁 */
 function envKpiRow() {
-  if (!S.env) return '';
   const [from, to] = envRange(), t = envSummary(from, to).tot, z = envZeroDays(), pr = envPrevRange(from, to);
   // 本期最後一個月還沒過完 → 陸域整月數字還沒登，比較時兩邊都不算陸域
   const noLand = !!pr && monthEnd([to, today()].sort()[0].slice(0, 7)) >= today();
   const tc = noLand ? envSummary(from, to, true).tot : t, p = pr && envSummary(pr[0], pr[1], noLand).tot;
-  const cur = envPresetOf(from, to), pb = (k, txt) => `<button class="btn btn-sm ${cur === k ? 'btn-primary' : ''}" onclick="envPreset('${k}')">${txt}</button>`;
   const cards = envKpiKeys().map(k => ENV_KPIS.find(d => d.k === k)).map(d => {
     const n = d.v(t, z), cls = typeof d.cls === 'function' ? d.cls(n) : d.cls || '', sub = d.sub ? d.sub(t) : '';
     return `<div class="stat ${cls}" style="cursor:pointer" onclick="envTab('${d.tab || 'overview'}')"><div class="v">${n === null ? '—' : fmtN(n, d.dec)}</div>
       <div class="l">${L(d.en, d.zh)}${sub ? '<br>' + sub : ''}</div>${p && !d.noCmp ? envCmp(d, d.v(tc, z), d.v(p, z)) : ''}</div>`;
   }).join('');
+  return `${pr ? `<div class="small muted" style="margin:-4px 0 8px">${L('Compared with', '比較期間')}：${pr[0]} ～ ${pr[1]}${to > today() ? L(' (up to today)', '（比到今天為止）') : ''}${noLand && envData().waste.some(envIsLand) ? L(' · onshore waste excluded from the comparison (month not finished yet)', ' · 本月還沒結束，比較時不含陸域廢棄物') : ''}</div>` : ''}
+    <div class="stat-grid">${cards}</div>`;
+}
+/** 環保各分頁上方的區間選擇（整個環保區共用）；KPI 總覽多一顆選指標 */
+function envRangeBar() {
+  const [from, to] = envRange(), cur = envPresetOf(from, to), pb = (k, txt) => `<button class="btn btn-sm ${cur === k ? 'btn-primary' : ''}" onclick="envPreset('${k}')">${txt}</button>`;
+  const title = ENV.tab === 'overview' ? (cur === 'month' ? L('Environmental KPIs this month', '本月環保 KPI') : L('Environmental KPIs', '環保 KPI')) : L('Period', '統計期間');
   return `<div class="section-header" style="padding:0 0 10px;border:0;background:none;flex-wrap:wrap;gap:8px">
-      <h3>🌱 ${cur === 'month' ? L('Environmental KPIs this month', '本月環保 KPI') : L('Environmental KPIs', '環保 KPI')}</h3>
+      <h3>🌱 ${title}</h3>
       <div class="toolbar">
         <input type="date" style="width:auto" value="${from}" onchange="envSetRange(this.value,ENV.to)"> ～
         <input type="date" style="width:auto" value="${to}" onchange="envSetRange(ENV.from,this.value)">
         ${pb('month', L('This month', '本月'))}${pb('last', L('Last month', '上月'))}${pb('q', L('Last 90 days', '近 90 天'))}${pb('year', L('This year', '今年'))}${pb('lastYear', L('Last year', '去年'))}${pb('all', L('All', '全部'))}
-        ${can('settings') ? `<button class="btn btn-sm" onclick="envKpiSettings()" title="${L('Choose KPIs (for everyone)', '選擇要顯示的指標（全站統一）')}">⚙ ${L('KPIs', '指標')}</button>` : ''}</div></div>
-    ${pr ? `<div class="small muted" style="margin:-4px 0 8px">${L('Compared with', '比較期間')}：${pr[0]} ～ ${pr[1]}${to > today() ? L(' (up to today)', '（比到今天為止）') : ''}${noLand && envData().waste.some(envIsLand) ? L(' · onshore waste excluded from the comparison (month not finished yet)', ' · 本月還沒結束，比較時不含陸域廢棄物') : ''}</div>` : ''}
-    <div class="stat-grid">${cards}</div>`;
+        ${ENV.tab === 'overview' && can('settings') ? `<button class="btn btn-sm" onclick="envKpiSettings()" title="${L('Choose KPIs (for everyone)', '選擇要顯示的指標（全站統一）')}">⚙ ${L('KPIs', '指標')}</button>` : ''}</div></div>`;
 }
 function envPresets() {
   const t = today(), m = t.slice(0, 7), pm = addMonths(m + '-01', -1).slice(0, 7), y = +t.slice(0, 4), E = envData();
@@ -4287,18 +4341,24 @@ function envKpiSettings() {
       return mut('settings.save', { env_kpis: ks.join(',') }, L('KPIs updated', 'KPI 已更新'), btn);
     } });
 }
-const ENV_TABS = [['overview', 'Overview', '總覽'], ['daily', 'Daily entry', '每日填報'], ['waste', 'Waste deliveries', '廢棄物交運'], ['incidents', 'Incidents', '環境事件']];
+// [代碼, 英文, 中文, 左側選單圖示]
+const ENV_TABS = [['overview', 'KPI overview', 'KPI 總覽', '📈'], ['daily', 'Daily entry', '每日填報', '✏️'], ['waste', 'Waste deliveries', '廢棄物交運', '🗑'], ['incidents', 'Incidents', '環境事件', '⚠️']];
+const envTabs = () => ENV_TABS.filter(t => t[0] !== 'daily' || can('env.edit'));
 async function envTab(t) {
   if (ENV.dirty && !(await confirmBox(L('Discard unsaved daily entries?', '每日填報還沒儲存，確定離開？'), L('Discard', '放棄'), true))) return;
-  ENV.dirty = false; ENV.tab = t; renderEnv();
+  ENV.dirty = false; ENV.tab = t;
+  if (PAGE !== 'env') return go('env');
+  document.body.classList.remove('nav-open'); render(); window.scrollTo(0, 0);
 }
 function renderEnv() {
-  setTitle(L('Environmental statistics', '離岸環保統計'));
   if (!ENV.date) ENV.date = addDays(today(), -1);
   if (!S.env) { $('content').innerHTML = `<div class="section"><div class="empty">${L('Reload the page to load environmental data.', '請重新整理頁面以載入環保資料。')}</div></div>`; return; }
-  const tabs = ENV_TABS.filter(t => t[0] !== 'daily' || can('env.edit'));
+  const tabs = envTabs();
   if (!tabs.some(t => t[0] === ENV.tab)) ENV.tab = 'overview';
-  $('content').innerHTML = envKpiRow() + `<div class="admin-tabs">${tabs.map(t => `<div class="${ENV.tab === t[0] ? 'active' : ''}" onclick="envTab('${t[0]}')">${L(t[1], t[2])}</div>`).join('')}</div><div id="envBody"></div>`;
+  const tb = tabs.find(t => t[0] === ENV.tab);
+  setTitle(L('Offshore environment', '離岸環保') + ' · ' + L(tb[1], tb[2]));
+  // 每日填報用自己的日期，不用區間
+  $('content').innerHTML = (ENV.tab === 'daily' ? '' : envRangeBar()) + (ENV.tab === 'overview' ? envKpiRow() : '') + '<div id="envBody"></div>';
   ({ overview: envOverview, daily: envDaily, waste: envWaste, incidents: envIncidents }[ENV.tab] || envOverview)();
 }
 function envOverview() {
@@ -4645,13 +4705,14 @@ function envExportMonth() {
 const ADMIN_TABS = [['vessels', 'Vessels', '船舶', 'master'], ['observers', 'Observers', '觀察員', 'master'], ['items', 'Upload items', '上傳項目', 'master'],
   ['settings', 'Rules & lists', '規則與清單', 'settings'], ['users', 'Accounts & roles', '帳號與角色', 'admin'], ['audit', 'Activity log', '操作紀錄', 'audit'], ['reset', 'Reset data', '清空資料', 'admin']];
 function adminTabs() { return ADMIN_TABS.filter(t => t[3] === 'admin' ? isAdmin() : can(t[3])); }
+// 後台各頁籤在左側選單「其他」底下
 function renderAdmin() {
-  setTitle(L('Back office', '後台管理'));
   const list = adminTabs();
   if (!list.some(t => t[0] === ADMIN_TAB)) ADMIN_TAB = list[0][0];
-  const tabs = `<div class="admin-tabs">${list.map(t => `<div class="${ADMIN_TAB === t[0] ? 'active' : ''}" onclick="ADMIN_TAB='${t[0]}';renderAdmin()">${L(t[1], t[2])}</div>`).join('')}</div>`;
+  const tb = list.find(t => t[0] === ADMIN_TAB);
+  setTitle(L('Back office', '後台管理') + ' · ' + L(tb[1], tb[2]));
   const T = { vessels: adminVessels, observers: adminObservers, items: adminItems, settings: adminSettings, users: adminUsers, audit: adminAudit, reset: adminReset };
-  $('content').innerHTML = tabs + '<div id="adminBody"></div>';
+  $('content').innerHTML = '<div id="adminBody"></div>';
   T[ADMIN_TAB]();
 }
 function yes(v) { return bool(v) ? `<span class="tag green">${L('Active', '啟用')}</span>` : `<span class="tag">${L('Inactive', '停用')}</span>`; }
