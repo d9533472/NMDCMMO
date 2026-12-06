@@ -80,6 +80,45 @@ body:not(.admin) .adm{display:none!important}
 .nav-item.active{background:rgba(0,176,80,.14);color:#fff;border-left-color:var(--green);font-weight:600}
 .nav-item .ico{width:18px;text-align:center}
 .nav-item .badge,.nav-gh .badge{margin-left:auto;background:var(--danger);color:#fff;font-size:10px;padding:1px 7px;border-radius:9px;font-weight:600;letter-spacing:0}
+/* 環保 KPI 看板：深色科技風 */
+.kpi-board{position:relative;overflow:hidden;border-radius:16px;padding:16px 16px 18px;margin-bottom:18px;color:#cfe0f5;
+  background:radial-gradient(1200px 300px at 0% 0%,rgba(0,176,80,.18),transparent 60%),radial-gradient(900px 300px at 100% 100%,rgba(56,189,248,.16),transparent 60%),linear-gradient(135deg,#001a2e,#04294a 55%,#063a52)}
+.kpi-board::before{content:'';position:absolute;inset:0;pointer-events:none;background-image:linear-gradient(rgba(255,255,255,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.035) 1px,transparent 1px);background-size:22px 22px}
+.kpi-head{position:relative;display:flex;justify-content:space-between;align-items:center;gap:6px 14px;flex-wrap:wrap;font-size:12px;margin-bottom:12px;color:#9fb6d3}
+.kpi-head b{color:#fff;font-size:13px;letter-spacing:.04em}
+.kpi-head .live{display:inline-block;width:7px;height:7px;border-radius:50%;background:#34d399;box-shadow:0 0 0 3px rgba(52,211,153,.2),0 0 10px #34d399;margin-right:6px;vertical-align:1px}
+.kpi-grid{position:relative;display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.kpi{position:relative;overflow:hidden;cursor:pointer;border-radius:12px;padding:13px 15px 8px;background:rgba(255,255,255,.055);border:1px solid rgba(255,255,255,.11);transition:transform .15s,background .15s,border-color .15s;display:flex;flex-direction:column}
+.kpi::before{content:'';position:absolute;left:0;right:0;top:0;height:2px;background:linear-gradient(90deg,var(--ac),transparent);box-shadow:0 0 12px var(--ac)}
+.kpi:hover{transform:translateY(-2px);background:rgba(255,255,255,.09);border-color:color-mix(in srgb,var(--ac) 60%,transparent)}
+.kpi .k-l{display:flex;align-items:center;gap:7px;font-size:12px;color:#a9bfd9;line-height:1.3}
+.kpi .k-ico{width:24px;height:24px;flex:0 0 24px;display:grid;place-items:center;border-radius:7px;font-size:13px;background:color-mix(in srgb,var(--ac) 22%,transparent)}
+.kpi .k-v{font-size:30px;font-weight:700;color:#fff;letter-spacing:-.5px;margin:6px 0 2px;font-variant-numeric:tabular-nums;text-shadow:0 0 18px color-mix(in srgb,var(--ac) 45%,transparent)}
+.kpi .k-f{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11px;min-height:18px}
+.kpi .k-d{padding:1px 8px;border-radius:10px;font-weight:600;background:rgba(255,255,255,.1);color:#c8d5e6}
+.kpi .k-d.good{background:rgba(52,211,153,.18);color:#6ee7b7}.kpi .k-d.bad{background:rgba(248,113,113,.18);color:#fca5a5}
+.kpi .k-prev,.kpi .k-sub{color:#8aa2c0}
+.kpi .spark{display:block;width:100%;height:32px;margin-top:auto;padding-top:6px}
+/* 趨勢長條圖 */
+.tchart{padding:14px 16px 10px}
+.tc-wrap{display:flex;gap:8px}
+.tc-y{display:flex;flex-direction:column;justify-content:space-between;font-size:10.5px;color:var(--muted);text-align:right;min-width:34px;height:180px}
+.tc-plot{position:relative;flex:1;height:180px;display:flex;align-items:flex-end;gap:2px;border-bottom:1px solid var(--border)}
+.tc-plot .gl{position:absolute;left:0;right:0;border-top:1px dashed #e3e8ef;pointer-events:none}
+.tc-col{flex:1;height:100%;display:flex;align-items:flex-end;cursor:default;position:relative;min-width:0}
+.tc-bar{width:100%;border-radius:4px 4px 0 0;background:linear-gradient(180deg,#38bdf8,#1565c0);transition:filter .1s}
+.tc-col:hover .tc-bar{filter:brightness(1.25) saturate(1.2)}
+.tc-x{display:flex;gap:2px;margin-left:42px;font-size:10.5px;color:var(--muted);margin-top:4px}
+.tc-x span{flex:1;text-align:center;white-space:nowrap;overflow:visible;min-width:0}
+.tc-tip{position:absolute;bottom:100%;left:50%;transform:translate(-50%,-6px);background:#0b2545;color:#fff;font-size:11.5px;padding:5px 9px;border-radius:6px;white-space:nowrap;pointer-events:none;display:none;z-index:5;box-shadow:0 4px 14px rgba(0,0,0,.2)}
+.tc-col:hover .tc-tip{display:block}
+.seg{display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.seg button{border:0;background:#fff;padding:5px 11px;font-size:12px;cursor:pointer;color:var(--muted)}
+.seg button+button{border-left:1px solid var(--border)}
+.seg button.on{background:var(--navy);color:#fff}
+.wlink{color:var(--info);font-weight:600;cursor:pointer;border-bottom:1px dashed currentColor}
+.wbar{height:8px;border-radius:4px;background:linear-gradient(90deg,#fbbf24,#f59e0b)}
+.wbar.haz{background:linear-gradient(90deg,#f87171,#dc2626)}
 /* 左側分區：標題可收合（每台裝置記住收合狀態） */
 .nav-group+.nav-group{margin-top:6px;border-top:1px solid rgba(255,255,255,.08);padding-top:4px}
 .nav-gh{display:flex;align-items:center;gap:6px;padding:10px 18px 6px;font-size:11.5px;font-weight:700;letter-spacing:.08em;color:#8fa3bb;cursor:pointer;user-select:none}
@@ -4278,29 +4317,67 @@ function envKpiKeys() {
   const ks = String(S.settings.env_kpis || '').split(',').map(x => x.trim()).filter(k => ENV_KPIS.some(d => d.k === k));
   return ks.length ? ks : ENV_KPI_DEFAULT;
 }
-/** 卡片下面的「▲ 12.3% · 前期 73.2」：變好綠色、變差紅色 */
+/** KPI 卡片的圖示與主色 */
+const ENV_KPI_LOOK = { fuel: ['⛽', '#60a5fa'], water: ['💧', '#38bdf8'], waste: ['🗑', '#fbbf24'], haz: ['☣️', '#f87171'], co2: ['🌍', '#34d399'],
+  fuelCo2: ['🏭', '#2dd4bf'], wasteCo2: ['♻️', '#a3e635'], inc: ['⚠️', '#f87171'], nearMiss: ['👁', '#38bdf8'], zero: ['🛡', '#34d399'],
+  pob: ['👥', '#a78bfa'], personDays: ['📅', '#a78bfa'], report: ['✅', '#34d399'], fuelPP: ['⛽', '#60a5fa'], waterPP: ['💧', '#38bdf8'],
+  wastePP: ['🗑', '#fbbf24'], co2PP: ['🌍', '#34d399'] };
+/** 卡片下面的變化：▲ 12.3%（變好綠、變差紅）＋前期值 */
 function envCmp(d, cur, pre) {
   if (cur === null || pre === null || !isFinite(cur) || !isFinite(pre)) return '';
   let s, txt;
   if (d.pt) { s = Math.abs(cur - pre) < 0.05 ? 0 : Math.sign(cur - pre); txt = fmtN(Math.abs(cur - pre), 1) + ' pt'; }
   else if (!pre) { s = cur ? 1 : 0; txt = ''; }
   else { const pc = (cur - pre) / Math.abs(pre) * 100; s = Math.abs(pc) < 0.05 ? 0 : Math.sign(pc); txt = fmtN(Math.abs(pc), 1) + '%'; }
-  const col = !s || !d.good ? 'var(--muted)' : s * d.good > 0 ? 'var(--green)' : 'var(--danger)';
-  return `<div class="small" style="margin-top:6px;color:${col}">${s > 0 ? '▲' : s < 0 ? '▼' : '＝'} ${txt}<span class="muted"> · ${L('prev.', '前期')} ${fmtN(pre, d.dec)}</span></div>`;
+  const cls = !s || !d.good ? '' : s * d.good > 0 ? 'good' : 'bad';
+  return `<span class="k-d ${cls}">${s > 0 ? '▲' : s < 0 ? '▼' : '＝'} ${txt}</span><span class="k-prev">${L('prev.', '前期')} ${fmtN(pre, d.dec)}</span>`;
 }
-/** KPI 卡片（只在 KPI 總覽）：跟前一期比較；點卡片跳到對應分頁 */
+/** 趨勢分段：≤62 天按日、≤370 天按週、更長按月；只算到昨天（今天通常還沒填） */
+function envBuckets(from, to) {
+  const y = addDays(today(), -1), end = [to, from > y ? today() : y].sort()[0];
+  if (end < from) return [];
+  const days = Math.round((Date.parse(end) - Date.parse(from)) / 86400000) + 1, out = [];
+  if (days <= 62) for (let d = from; d <= end; d = addDays(d, 1)) out.push({ from: d, to: d, lab: d.slice(5).replace('-', '/') });
+  else if (days <= 370) for (let d = from; d <= end; d = addDays(d, 7)) out.push({ from: d, to: [addDays(d, 6), end].sort()[0], lab: d.slice(5).replace('-', '/') });
+  else for (let m = from.slice(0, 7); m + '-01' <= end; m = addMonths(m + '-01', 1).slice(0, 7)) out.push({ from: [m + '-01', from].sort()[1], to: [monthEnd(m), end].sort()[0], lab: m });
+  return out;
+}
+/** 各分段的統計（不含陸域：陸域是整月一筆，分到每天會重複）；同一份資料同一區間只算一次 */
+function envBucketSums(from, to) {
+  const key = from + '|' + to;
+  if (ENV._bk && ENV._bk.key === key && ENV._bk.env === S.env) return ENV._bk;
+  const bk = envBuckets(from, to);
+  ENV._bk = { key, env: S.env, bk, sums: bk.map(b => envSummary(b.from, b.to, true).tot) };
+  return ENV._bk;
+}
+/** 迷你趨勢線（裝飾用，不畫座標軸） */
+function envSpark(vals, color) {
+  const pts = vals.map((v, i) => [i, v]).filter(p => p[1] !== null && isFinite(p[1]));
+  if (pts.length < 2) return '';
+  const n = vals.length - 1 || 1, max = Math.max(...pts.map(p => p[1])), min = Math.min(0, ...pts.map(p => p[1])), h = max - min || 1;
+  const xy = pts.map(p => [(p[0] / n * 100).toFixed(2), (28 - (p[1] - min) / h * 24).toFixed(2)]), id = 'sg' + Math.random().toString(36).slice(2, 8);
+  const line = xy.map(p => p.join(',')).join(' ');
+  return `<svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${color}" stop-opacity=".35"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs>
+    <polygon points="${xy[0][0]},30 ${line} ${xy[xy.length - 1][0]},30" fill="url(#${id})"/><polyline points="${line}" fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+}
+/** KPI 看板（只在 KPI 總覽）：跟前一期比較、迷你趨勢；點卡片跳到對應分頁 */
 function envKpiRow() {
   const [from, to] = envRange(), t = envSummary(from, to).tot, z = envZeroDays(), pr = envPrevRange(from, to);
   // 本期最後一個月還沒過完 → 陸域整月數字還沒登，比較時兩邊都不算陸域
   const noLand = !!pr && monthEnd([to, today()].sort()[0].slice(0, 7)) >= today();
-  const tc = noLand ? envSummary(from, to, true).tot : t, p = pr && envSummary(pr[0], pr[1], noLand).tot;
+  const tc = noLand ? envSummary(from, to, true).tot : t, p = pr && envSummary(pr[0], pr[1], noLand).tot, sums = envBucketSums(from, to).sums;
   const cards = envKpiKeys().map(k => ENV_KPIS.find(d => d.k === k)).map(d => {
-    const n = d.v(t, z), cls = typeof d.cls === 'function' ? d.cls(n) : d.cls || '', sub = d.sub ? d.sub(t) : '';
-    return `<div class="stat ${cls}" style="cursor:pointer" onclick="envTab('${d.tab || 'overview'}')"><div class="v">${n === null ? '—' : fmtN(n, d.dec)}</div>
-      <div class="l">${L(d.en, d.zh)}${sub ? '<br>' + sub : ''}</div>${p && !d.noCmp ? envCmp(d, d.v(tc, z), d.v(p, z)) : ''}</div>`;
+    const n = d.v(t, z), st = typeof d.cls === 'function' ? d.cls(n) : '', look = ENV_KPI_LOOK[d.k] || ['📊', '#60a5fa'];
+    const ac = st === 'red' ? '#f87171' : st === 'green' ? '#34d399' : look[1], sub = d.sub ? d.sub(t) : '';
+    return `<div class="kpi" style="--ac:${ac}" onclick="envTab('${d.tab || 'overview'}')" title="${L('Open', '查看')} ${L(d.en, d.zh)}">
+      <div class="k-l"><span class="k-ico">${look[0]}</span>${L(d.en, d.zh)}</div>
+      <div class="k-v">${n === null || !isFinite(n) ? '—' : fmtN(n, d.dec)}</div>
+      <div class="k-f">${p && !d.noCmp ? envCmp(d, d.v(tc, z), d.v(p, z)) : ''}${sub ? `<span class="k-sub">${sub}</span>` : ''}</div>
+      ${d.noCmp ? '' : envSpark(sums.map(x => d.v(x, z)), ac)}</div>`;
   }).join('');
-  return `${pr ? `<div class="small muted" style="margin:-4px 0 8px">${L('Compared with', '比較期間')}：${pr[0]} ～ ${pr[1]}${to > today() ? L(' (up to today)', '（比到今天為止）') : ''}${noLand && envData().waste.some(envIsLand) ? L(' · onshore waste excluded from the comparison (month not finished yet)', ' · 本月還沒結束，比較時不含陸域廢棄物') : ''}</div>` : ''}
-    <div class="stat-grid">${cards}</div>`;
+  return `<div class="kpi-board"><div class="kpi-head"><span><span class="live"></span><b>${esc(from)} ～ ${esc(to)}</b></span>
+      ${pr ? `<span>${L('vs.', '比較')} ${pr[0]} ～ ${pr[1]}${to > today() ? L(' (up to today)', '（比到今天為止）') : ''}${noLand && envData().waste.some(envIsLand) ? L(' · onshore excluded (month not finished)', ' · 本月未結束，比較不含陸域') : ''}</span>` : ''}</div>
+    <div class="kpi-grid">${cards}</div></div>`;
 }
 /** 環保各分頁上方的區間選擇（整個環保區共用）；KPI 總覽多一顆選指標 */
 function envRangeBar() {
@@ -4361,34 +4438,63 @@ function renderEnv() {
   $('content').innerHTML = (ENV.tab === 'daily' ? '' : envRangeBar()) + (ENV.tab === 'overview' ? envKpiRow() : '') + '<div id="envBody"></div>';
   ({ overview: envOverview, daily: envDaily, waste: envWaste, incidents: envIncidents }[ENV.tab] || envOverview)();
 }
+// 趨勢圖可切換的指標（都不含陸域）
+const ENV_TREND = ['fuel', 'water', 'co2', 'waste', 'personDays'];
 function envOverview() {
   const [from, to] = envRange(), { rows, land, tot } = envSummary(from, to), kinds = vesselKinds();
-  const cats = Array.from(new Set(envWasteCats().map(c => c.name).concat(Object.keys(tot.byCat)))).filter(k => tot.byCat[k]);
+  ENV._ov = { rows, land, tot };
+  const wk = (r, key) => r.wasteKg ? `<span class="wlink" onclick="envWasteBreak('${key}')" title="${L('Show by category', '看分類明細')}">${fmtN(r.wasteKg, 1)}</span>` : fmtN(r.wasteKg, 1);
   $('envBody').innerHTML = `
-    <div class="toolbar" style="margin-bottom:12px"><span class="muted small">${esc(from)} ～ ${esc(to)}</span>
+    <div class="section"><div class="section-header"><h3>📈 ${L('Trend', '趨勢')}</h3><div class="seg" id="envTrendSeg"></div></div><div id="envTrend"></div></div>
+    <div class="section"><div class="section-header"><h3>🚢 ${L('By vessel', '各船統計')} · ${esc(from)} ～ ${esc(to)}</h3>
       <button class="btn btn-sm" onclick="envExportMonth()">⬇ ${L('Period report CSV', '區間報表 CSV')}</button></div>
-    <div class="section"><div class="section-header"><h3>${L('By vessel', '各船統計')} · ${esc(from)} ～ ${esc(to)}</h3></div>
       ${rows.length || land.length ? `<div class="table-wrap"><table class="tbl"><tr><th>${L('Vessel / site', '船名／地點')}</th><th>${L('Reported', '填報')}</th><th>${L('Avg POB', '平均 POB')}</th><th>${L('Person-days', '人天')}</th>
         <th>${L('Fuel (m³)', '用油 (m³)')}</th><th>${L('Water (m³)', '用水 (m³)')}</th><th>${L('Fuel CO₂ (t)', '燃料 CO₂ (t)')}</th><th>${L('Waste CO₂e (t)', '廢棄物 CO₂e (t)')}</th><th>${L('Total CO₂e (t)', 'CO₂e 合計 (t)')}</th><th>${L('Waste (kg)', '廢棄物 (kg)')}</th><th>${L('Incidents', '事件')}</th></tr>
-        ${rows.map(r => `<tr><td><b>${esc(r.v.name)}</b><div class="small muted">${esc(kinds[r.v.kind] || r.v.kind)}${envFuelNames(r.v).length ? ' · ' + esc(envFuelNames(r.v).join(' + ')) : ''}</div></td>
+        ${rows.map((r, i) => `<tr><td><b>${esc(r.v.name)}</b><div class="small muted">${esc(kinds[r.v.kind] || r.v.kind)}${envFuelNames(r.v).length ? ' · ' + esc(envFuelNames(r.v).join(' + ')) : ''}</div></td>
           <td style="white-space:nowrap">${r.noCharter && !r.due ? `<span class="tag amber" title="${L('Set the charter start in Back office › Vessels', '請到後台 › 船舶設定起租日')}">${L('No charter start', '未設起租日')}</span>` :
             `${r.days}/${r.due} ${r.missing.length ? `<span class="tag red" title="${esc(r.missing.join(', '))}">${L('Missing', '缺')} ${r.missing.length}</span>` : (r.due ? '<span class="tag green">✓</span>' : '')}`}</td>
-          <td class="mono">${r.pob ? fmtN(r.pob, 1) : '—'}</td><td class="mono">${fmtN(r.personDays, 0)}</td><td class="mono">${fmtN(r.fuel, 2)}${envFuelTxt(r.byFuel) ? `<div class="small muted" style="white-space:nowrap">${esc(envFuelTxt(r.byFuel, '<br>')).replace(/&lt;br&gt;/g, '<br>')}</div>` : ''}</td><td class="mono">${fmtN(r.water, 1)}</td><td class="mono">${fmtN(r.fuelCo2, 2)}</td><td class="mono">${fmtN(r.wasteCo2, 3)}</td><td class="mono"><b>${fmtN(r.co2, 2)}</b></td><td class="mono">${fmtN(r.wasteKg, 1)}</td><td>${r.inc ? `<span class="tag red">${r.inc}</span>` : '—'}</td></tr>`).join('')}
-        ${land.map(r => `<tr><td><b>${esc(biName(r.name))}</b><div class="small muted">${L('Onshore waste', '陸域廢棄物')}</div></td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td>
-          <td class="mono">${fmtN(r.wasteCo2, 3)}</td><td class="mono"><b>${fmtN(r.co2, 2)}</b></td><td class="mono">${fmtN(r.wasteKg, 1)}</td><td>—</td></tr>`).join('')}
-        <tr style="font-weight:700"><td>${L('Total', '合計')}</td><td>${tot.days}/${tot.due}</td><td class="mono">${tot.pob ? fmtN(tot.pob, 1) : '—'}</td><td class="mono">${fmtN(tot.personDays, 0)}</td><td class="mono">${fmtN(tot.fuel, 2)}${envFuelTxt(tot.byFuel) ? `<div class="small muted" style="white-space:nowrap">${esc(envFuelTxt(tot.byFuel, '<br>')).replace(/&lt;br&gt;/g, '<br>')}</div>` : ''}</td><td class="mono">${fmtN(tot.water, 1)}</td><td class="mono">${fmtN(tot.fuelCo2, 2)}</td><td class="mono">${fmtN(tot.wasteCo2, 3)}</td><td class="mono">${fmtN(tot.co2, 2)}</td><td class="mono">${fmtN(tot.wasteKg, 1)}</td><td>${tot.inc || '—'}</td></tr></table></div>`
-        : `<div class="empty">${L('No vessels to report. Set “Daily environmental report required” and the charter start in Back office › Vessels.', '沒有需填報的船。請到後台 › 船舶勾選「需填每日環保資料」並設定起租日。')}</div>`}</div>
-    <div class="grid-2">
-      <div class="section"><div class="section-header"><h3>🗑 ${L('Waste by category', '廢棄物分類統計')}</h3></div>
-        ${cats.length ? `<div class="table-wrap"><table class="tbl"><tr><th>${L('Category', '類別')}</th><th>kg</th><th>%</th><th>${L('CO₂e (kg)', 'CO₂e (kg)')}</th></tr>
-          ${cats.map(k => `<tr><td>${esc(biName(k))}${envHazTag(k)}</td><td class="mono">${fmtN(tot.byCat[k], 1)}</td><td class="mono">${fmtN(tot.byCat[k] / tot.wasteKg * 100, 1)}%</td><td class="mono">${fmtN(tot.byCat[k] * envWasteCf(k), 1)}</td></tr>`).join('')}</table></div>`
-          : `<div class="empty">${L('No waste deliveries in this period', '這段期間沒有廢棄物交運紀錄')}</div>`}</div>
-      <div class="section"><div class="section-header"><h3>📅 ${L('Missing daily reports', '缺填的每日資料')}</h3></div>
-        ${rows.some(r => r.missing.length) ? `<div style="padding:12px 16px;display:flex;flex-direction:column;gap:10px">${rows.filter(r => r.missing.length).map(r => `<div><b>${esc(r.v.name)}</b>
-          <div class="toolbar" style="margin-top:4px">${r.missing.slice(-40).map(d => `<button class="btn btn-sm" onclick="ENV.date='${d}';envTab('daily')">${from.slice(0, 4) === to.slice(0, 4) ? d.slice(5).replace('-', '/') : d}</button>`).join('')}
-            ${r.missing.length > 40 ? `<span class="small muted">${L(`+${r.missing.length - 40} earlier`, `另有更早的 ${r.missing.length - 40} 天`)}</span>` : ''}</div></div>`).join('')}</div>`
-          : `<div class="empty">✅ ${L('All required days are reported', '應填天數都已填報')}</div>`}</div>
-    </div>`;
+          <td class="mono">${r.pob ? fmtN(r.pob, 1) : '—'}</td><td class="mono">${fmtN(r.personDays, 0)}</td><td class="mono">${fmtN(r.fuel, 2)}${envFuelTxt(r.byFuel) ? `<div class="small muted" style="white-space:nowrap">${esc(envFuelTxt(r.byFuel, '<br>')).replace(/&lt;br&gt;/g, '<br>')}</div>` : ''}</td><td class="mono">${fmtN(r.water, 1)}</td><td class="mono">${fmtN(r.fuelCo2, 2)}</td><td class="mono">${fmtN(r.wasteCo2, 3)}</td><td class="mono"><b>${fmtN(r.co2, 2)}</b></td><td class="mono">${wk(r, 'v' + i)}</td><td>${r.inc ? `<span class="tag red">${r.inc}</span>` : '—'}</td></tr>`).join('')}
+        ${land.map((r, i) => `<tr><td><b>${esc(biName(r.name))}</b><div class="small muted">${L('Onshore waste (whole months)', '陸域廢棄物（整月）')}</div></td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td>
+          <td class="mono">${fmtN(r.wasteCo2, 3)}</td><td class="mono"><b>${fmtN(r.co2, 2)}</b></td><td class="mono">${wk(r, 'l' + i)}</td><td>—</td></tr>`).join('')}
+        <tr style="font-weight:700"><td>${L('Total', '合計')}</td><td>${tot.days}/${tot.due}</td><td class="mono">${tot.pob ? fmtN(tot.pob, 1) : '—'}</td><td class="mono">${fmtN(tot.personDays, 0)}</td><td class="mono">${fmtN(tot.fuel, 2)}${envFuelTxt(tot.byFuel) ? `<div class="small muted" style="white-space:nowrap">${esc(envFuelTxt(tot.byFuel, '<br>')).replace(/&lt;br&gt;/g, '<br>')}</div>` : ''}</td><td class="mono">${fmtN(tot.water, 1)}</td><td class="mono">${fmtN(tot.fuelCo2, 2)}</td><td class="mono">${fmtN(tot.wasteCo2, 3)}</td><td class="mono">${fmtN(tot.co2, 2)}</td><td class="mono">${wk(tot, 't')}</td><td>${tot.inc || '—'}</td></tr></table></div>
+        <div class="small muted" style="padding:8px 16px 12px">${L('Click a waste figure to see it by category.', '點廢棄物數量可以看分類明細。')}</div>`
+        : `<div class="empty">${L('No vessels to report. Set “Daily environmental report required” and the charter start in Back office › Vessels.', '沒有需填報的船。請到後台 › 船舶勾選「需填每日環保資料」並設定起租日。')}</div>`}</div>`;
+  envTrend();
+}
+/** 趨勢長條圖：按日／週／月，滑過顯示數值 */
+function envTrend(k) {
+  if (k) ENV.trend = k;
+  if (!ENV_TREND.includes(ENV.trend)) ENV.trend = 'fuel';
+  const [from, to] = envRange(), { bk, sums } = envBucketSums(from, to), d = ENV_KPIS.find(x => x.k === ENV.trend);
+  const unitOf = { fuel: 'm³', water: 'm³', co2: 't', waste: 'kg', personDays: L('person-days', '人天') };
+  const lab = { fuel: L('Fuel', '用油'), water: L('Water', '用水'), co2: 'CO₂e', waste: L('Waste', '廢棄物'), personDays: L('Person-days', '人天') };
+  $('envTrendSeg').innerHTML = ENV_TREND.map(x => `<button class="${x === ENV.trend ? 'on' : ''}" onclick="envTrend('${x}')">${lab[x]}</button>`).join('');
+  const vals = sums.map(t => { const v = d.v(t); return isFinite(v) ? v : 0; }), max = Math.max(0, ...vals);
+  if (!bk.length || !max) { $('envTrend').innerHTML = `<div class="empty">${L('No data in this period', '這段期間沒有資料')}</div>`; return; }
+  const unit = bk[0].from === bk[0].to ? L('per day', '每日') : bk.length && bk[0].lab.length === 7 ? L('per month', '每月') : L('per week', '每週');
+  const every = Math.ceil(bk.length / 12);   // x 軸最多標 12 個
+  $('envTrend').innerHTML = `<div class="tchart"><div class="small muted" style="margin-bottom:8px">${L(d.en, d.zh)} · ${unit}${ENV.trend === 'co2' || ENV.trend === 'waste' ? L(' · onshore excluded', ' · 不含陸域') : ''}</div>
+    <div class="tc-wrap"><div class="tc-y"><span>${fmtN(max, d.dec)}</span><span>${fmtN(max / 2, d.dec)}</span><span>0</span></div>
+      <div class="tc-plot"><div class="gl" style="top:0"></div><div class="gl" style="top:50%"></div>
+        ${bk.map((b, i) => `<div class="tc-col"><div class="tc-bar" style="height:${vals[i] ? Math.max(1.5, vals[i] / max * 100) : 0}%"></div>
+          <div class="tc-tip">${b.from === b.to ? b.from : b.from + ' ～ ' + b.to}<br><b>${fmtN(vals[i], d.dec)}</b> ${unitOf[ENV.trend]}</div></div>`).join('')}</div></div>
+    <div class="tc-x">${bk.map((b, i) => `<span>${i % every ? '' : b.lab}</span>`).join('')}</div></div>`;
+}
+/** 點各船統計的廢棄物數量：分類明細（kg、佔比、CO₂e、有害） */
+function envWasteBreak(key) {
+  const o = ENV._ov; if (!o) return;
+  const r = key === 't' ? o.tot : key[0] === 'v' ? o.rows[+key.slice(1)] : o.land[+key.slice(1)];
+  if (!r) return;
+  const name = key === 't' ? L('All vessels and sites', '全部船舶與地點') : key[0] === 'v' ? r.v.name : biName(r.name);
+  const cats = Object.keys(r.byCat).filter(k => r.byCat[k]).sort((a, b) => r.byCat[b] - r.byCat[a]), max = Math.max(...cats.map(k => r.byCat[k]));
+  const sum = cats.reduce((n, k) => n + r.byCat[k], 0), haz = cats.filter(envWasteHaz).reduce((n, k) => n + r.byCat[k], 0), [from, to] = envRange();
+  openModal(`🗑 ${esc(name)} · ${L('Waste by category', '廢棄物分類')}`, `
+    <div class="small muted" style="margin-bottom:10px">${esc(from)} ～ ${esc(to)} · ${L('Total', '合計')} <b>${fmtN(sum, 1)} kg</b> · ${L('Hazardous', '有害')} ${fmtN(haz, 1)} kg（${sum ? fmtN(haz / sum * 100, 1) : 0}%）</div>
+    <div class="table-wrap"><table class="tbl"><tr><th>${L('Category', '類別')}</th><th style="width:34%"></th><th>kg</th><th>%</th><th>CO₂e (kg)</th></tr>
+      ${cats.map(k => `<tr><td>${esc(biName(k))}${envHazTag(k)}</td><td><div class="wbar ${envWasteHaz(k) ? 'haz' : ''}" style="width:${Math.max(2, r.byCat[k] / max * 100)}%"></div></td>
+        <td class="mono">${fmtN(r.byCat[k], 1)}</td><td class="mono">${fmtN(r.byCat[k] / sum * 100, 1)}%</td><td class="mono">${fmtN(r.byCat[k] * envWasteCf(k), 1)}</td></tr>`).join('')}
+      <tr style="font-weight:700"><td>${L('Total', '合計')}</td><td></td><td class="mono">${fmtN(sum, 1)}</td><td class="mono">100%</td><td class="mono">${fmtN(cats.reduce((n, k) => n + r.byCat[k] * envWasteCf(k), 0), 1)}</td></tr></table></div>`,
+    { wide: true });
 }
 // ---- 每日填報：選日期 → 當天所有需填報的船一次填完 ----
 function envDaily() {
