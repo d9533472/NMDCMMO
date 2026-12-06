@@ -10,7 +10,7 @@
 // 角色：admin（全部，固定）＋後台自訂角色（Roles 表，勾選 PERMS 裡的功能）；預設 mmo（填報批次）、viewer（唯讀共用帳號）
 // ============================================================
 
-const VERSION = '1.10.19';
+const VERSION = '1.10.21';
 // 自動編號的批次從 10 號開始（1–9 號是年初作業，之後手動補登）
 const FIRST_AUTO_SHIFT_NO = 10;
 const ROOT_FOLDER_ID = '1uVkbv4tndRVERhrHmHUzaTvPlHaFV4em';
@@ -79,6 +79,7 @@ const DEFAULT_SETTINGS = {
   env_incident_types: '漏油／溢油 Oil spill\n化學品洩漏 Chemical spill\n物品落海 Object overboard\n廢棄物不當排放 Improper discharge\n其他 Other',
   env_incident_places: '工地 A Site A\n工地 B Site B',   // 環境事件地點（船舶以外）
   env_land_sites: '陸上基地 Onshore base',   // 陸域廢棄物來源（廢棄物交運可選船或這些地點）
+  env_kpis: '',   // 環保統計頁 KPI 卡片（逗號分隔的指標代碼，依序顯示；空白＝預設組合）
   env_zero_start: '2025-01-02', // 連續零事件天數起算日（之後若有事件就從最近一次事件算）
   // 每日報告 DPR：表頭與下拉清單（清單每行「中文 English」）
   dpr_project: 'Tung-Hsiao Power Plant 2nd Stage Renewal Project Turn-key Contract of Subsea Gas Pipeline',
