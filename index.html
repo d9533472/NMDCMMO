@@ -4118,6 +4118,10 @@ const envWasteDensity = name => (envWasteCats().find(c => c.name === name) || { 
 const envLandSites = () => lines(S.settings.env_land_sites || '');
 const envIsLand = w => !w.vessel_id;
 const envLandTag = w => envIsLand(w) ? ` <span class="tag blue">${L('Onshore', '陸域')}</span>` : '';
+/** 陸域一律整月登一筆（date 存該月 1 號）；區間跟那個月有重疊就整月算進去 */
+const envLandInR = (w, from, to) => w.date.slice(0, 7) + '-01' <= to && monthEnd(w.date.slice(0, 7)) >= from;
+const envWasteInR = (w, from, to) => envIsLand(w) ? envLandInR(w, from, to) : w.date >= from && w.date <= to;
+const envWasteDate = w => envIsLand(w) ? w.date.slice(0, 7) + ' ' + L('(whole month)', '（整月）') : w.date;
 /** 廢棄物處理排放係數 kg CO₂e／kg（沒設定的類別用內建預設，查無就 0） */
 const envWasteCf = name => { const c = envWasteCats().find(x => x.name === name); return c ? c.cf : ENV_WASTE_CO2[String(name).split(/\s+/)[0]] || 0; };
 const envWasteCo2 = byCat => Object.keys(byCat).reduce((n, k) => n + envNum(byCat[k]) * envWasteCf(k), 0) / 1000;   // t CO₂e
@@ -4125,7 +4129,8 @@ const envWasteHaz = name => { const c = envWasteCats().find(x => x.name === name
 const envHazTag = name => envWasteHaz(name) ? ` <span class="tag red">${L('Hazardous', '有害')}</span>` : '';
 /** 用 m³ 填的類別：{類別: 體積}（items 裡一律存換算後的 kg） */
 function envWasteM3(w) { return json(w.items_m3, {}); }
-function envSummary(from, to) {
+/** noLand：不算陸域（跟前期比較時，本期陸域月份還沒結束就兩邊都扣掉） */
+function envSummary(from, to, noLand) {
   const E = envData(), inR = d => d >= from && d <= to;
   const rows = S.vessels.map(v => {
     const d = E.daily.filter(x => x.vessel_id === v.id && inR(x.date));
@@ -4143,7 +4148,7 @@ function envSummary(from, to) {
       noCharter: envOn(v) && bool(v.active) && !bool(v.charter_pending) && !charterList(v).length };
   }).map(r => Object.assign(r, { co2: r.fuelCo2 + r.wasteCo2 })).filter(r => r.due || r.days || r.wasteKg || r.inc || r.noCharter);
   const lw = {};
-  E.waste.filter(x => envIsLand(x) && inR(x.date)).forEach(w => {
+  E.waste.filter(x => !noLand && envIsLand(x) && envLandInR(x, from, to)).forEach(w => {
     const r = lw[w.vessel_name] || (lw[w.vessel_name] = { name: w.vessel_name, wasteKg: 0, byCat: {} }), it = envWasteItems(w);
     r.wasteKg += envNum(w.total_kg); Object.keys(it).forEach(k => { r.byCat[k] = (r.byCat[k] || 0) + envNum(it[k]); });
   });
@@ -4235,12 +4240,15 @@ function envCmp(d, cur, pre) {
 /** 環保統計頁最上面的 KPI 列：選區間、跟前一期比較；點卡片跳到對應分頁 */
 function envKpiRow() {
   if (!S.env) return '';
-  const [from, to] = envRange(), t = envSummary(from, to).tot, z = envZeroDays(), pr = envPrevRange(from, to), p = pr && envSummary(pr[0], pr[1]).tot;
+  const [from, to] = envRange(), t = envSummary(from, to).tot, z = envZeroDays(), pr = envPrevRange(from, to);
+  // 本期最後一個月還沒過完 → 陸域整月數字還沒登，比較時兩邊都不算陸域
+  const noLand = !!pr && monthEnd([to, today()].sort()[0].slice(0, 7)) >= today();
+  const tc = noLand ? envSummary(from, to, true).tot : t, p = pr && envSummary(pr[0], pr[1], noLand).tot;
   const cur = envPresetOf(from, to), pb = (k, txt) => `<button class="btn btn-sm ${cur === k ? 'btn-primary' : ''}" onclick="envPreset('${k}')">${txt}</button>`;
   const cards = envKpiKeys().map(k => ENV_KPIS.find(d => d.k === k)).map(d => {
     const n = d.v(t, z), cls = typeof d.cls === 'function' ? d.cls(n) : d.cls || '', sub = d.sub ? d.sub(t) : '';
     return `<div class="stat ${cls}" style="cursor:pointer" onclick="envTab('${d.tab || 'overview'}')"><div class="v">${n === null ? '—' : fmtN(n, d.dec)}</div>
-      <div class="l">${L(d.en, d.zh)}${sub ? '<br>' + sub : ''}</div>${p && !d.noCmp ? envCmp(d, n, d.v(p, z)) : ''}</div>`;
+      <div class="l">${L(d.en, d.zh)}${sub ? '<br>' + sub : ''}</div>${p && !d.noCmp ? envCmp(d, d.v(tc, z), d.v(p, z)) : ''}</div>`;
   }).join('');
   return `<div class="section-header" style="padding:0 0 10px;border:0;background:none;flex-wrap:wrap;gap:8px">
       <h3>🌱 ${cur === 'month' ? L('Environmental KPIs this month', '本月環保 KPI') : L('Environmental KPIs', '環保 KPI')}</h3>
@@ -4249,7 +4257,7 @@ function envKpiRow() {
         <input type="date" style="width:auto" value="${to}" onchange="envSetRange(ENV.from,this.value)">
         ${pb('month', L('This month', '本月'))}${pb('last', L('Last month', '上月'))}${pb('q', L('Last 90 days', '近 90 天'))}${pb('year', L('This year', '今年'))}${pb('lastYear', L('Last year', '去年'))}${pb('all', L('All', '全部'))}
         ${can('settings') ? `<button class="btn btn-sm" onclick="envKpiSettings()" title="${L('Choose KPIs (for everyone)', '選擇要顯示的指標（全站統一）')}">⚙ ${L('KPIs', '指標')}</button>` : ''}</div></div>
-    ${pr ? `<div class="small muted" style="margin:-4px 0 8px">${L('Compared with', '比較期間')}：${pr[0]} ～ ${pr[1]}${to > today() ? L(' (up to today)', '（比到今天為止）') : ''}</div>` : ''}
+    ${pr ? `<div class="small muted" style="margin:-4px 0 8px">${L('Compared with', '比較期間')}：${pr[0]} ～ ${pr[1]}${to > today() ? L(' (up to today)', '（比到今天為止）') : ''}${noLand && envData().waste.some(envIsLand) ? L(' · onshore waste excluded from the comparison (month not finished yet)', ' · 本月還沒結束，比較時不含陸域廢棄物') : ''}</div>` : ''}
     <div class="stat-grid">${cards}</div>`;
 }
 function envPresets() {
@@ -4375,7 +4383,7 @@ function envExportDaily() {
 /** 廢棄物分頁用上面 KPI 的區間 */
 function envWasteList() {
   const [from, to] = envRange();
-  return envData().waste.filter(x => x.date >= from && x.date <= to);
+  return envData().waste.filter(x => envWasteInR(x, from, to));
 }
 function envWaste() {
   const [from, to] = envRange();
@@ -4403,7 +4411,7 @@ function envWaste() {
       <div class="toolbar"><button class="btn btn-sm" onclick="envExportWaste()">⬇ CSV</button><button class="btn btn-green btn-sm ew" onclick="envWasteModal()">＋ ${L('Add delivery', '新增交運')}</button></div></div>
     ${list.length ? `<div class="table-wrap"><table class="tbl"><tr><th>${L('Date', '日期')}</th><th>${L('Vessel / site', '船名／地點')}</th><th>${L('Method', '處理方式')}</th><th>${L('Total (kg)', '合計 (kg)')}</th><th>${L('Categories', '類別明細')}</th>
       <th>${L('Receiver', '清運廠商')}</th><th>${L('Receipt no.', '聯單號碼')}</th><th>${L('Receipt', '聯單')}</th></tr>
-      ${list.map(w => { const it = envWasteItems(w); return `<tr class="click" onclick="envWasteModal('${w.id}')"><td class="mono">${esc(w.date)}</td><td><b>${esc(biName(w.vessel_name))}</b>${envLandTag(w)}</td><td>${esc(biName(w.method))}</td>
+      ${list.map(w => { const it = envWasteItems(w); return `<tr class="click" onclick="envWasteModal('${w.id}')"><td class="mono">${esc(envWasteDate(w))}</td><td><b>${esc(biName(w.vessel_name))}</b>${envLandTag(w)}</td><td>${esc(biName(w.method))}</td>
         <td class="mono">${fmtN(envNum(w.total_kg), 1)}</td><td class="small">${(m3 => Object.keys(it).map(k => esc(biName(k)) + ' ' + (m3[k] !== undefined ? fmtN(m3[k], 2) + ' m³ ≈ ' : '') + fmtN(it[k], 1)).join('、'))(envWasteM3(w))}</td><td>${esc(w.receiver)}</td><td class="mono">${esc(w.receipt_no)}</td>
         <td>${w.drive_id ? `<button class="btn btn-sm" onclick="event.stopPropagation();envViewFile('${w.id}')">📎</button>` : `<span class="tag amber">${L('None', '未附')}</span>`}</td></tr>`; }).join('')}</table></div>`
       : `<div class="empty">${L('No waste deliveries in this period', '這段期間沒有廢棄物交運紀錄')}</div>`}</div>`;
@@ -4421,7 +4429,8 @@ function envWasteModal(id) {
       <optgroup label="${L('Vessels (offshore)', '船舶（海域）')}">${opts(vs.map(v => ({ v: v.id, t: v.name })), src)}</optgroup>
       ${sites.length ? `<optgroup label="${L('Onshore sites', '陸域地點')}">${opts(sites.map(p => ({ v: 'land:' + p, t: biName(p) })), src)}</optgroup>` : ''}</select>
       ${sites.length ? '' : `<span class="small muted">${L('Add onshore sites in Back office › Rules & lists › Environment.', '陸域地點請到後台 › 規則與清單 › 環保統計新增。')}</span>`}</div>
-    <div class="fg"><label>${L('Date', '日期')} *</label><input id="ewD" type="date" value="${esc(w.date)}"></div>
+    <div class="fg" id="ewDWrap"><label>${L('Date', '日期')} *</label><input id="ewD" type="date" value="${esc(w.date)}"></div>
+    <div class="fg" id="ewMoWrap"><label>${L('Month (onshore: one record per month)', '月份（陸域整月登一筆）')} *</label><input id="ewMo" type="month" value="${esc(w.date.slice(0, 7))}"></div>
     <div class="fg"><label>${L('Method', '處理方式')}</label><select id="ewM">${opts(methods.map(m => ({ v: m, t: biName(m) })), w.method)}</select></div>
     <div class="fg"><label>${L('Port', '港口')}</label><input id="ewP" value="${esc(w.port)}"></div>
     <div class="fg"><label>${L('Receiver / contractor', '清運廠商')}</label><input id="ewR" value="${esc(w.receiver)}"></div>
@@ -4443,8 +4452,9 @@ function envWasteModal(id) {
         if (ewUnit(i) === 'm3') { items_m3[i.dataset.cat] = i.value.trim(); items[i.dataset.cat] = String(Math.round(ewKg(i) * 1000) / 1000); }
         else items[i.dataset.cat] = i.value.trim();
       });
-      const s = val(bg, 'ewV'), p = { id: id || '', vessel_id: /^land:/.test(s) ? '' : s, place: /^land:/.test(s) ? s.slice(5) : '', date: val(bg, 'ewD'), method: val(bg, 'ewM'), port: val(bg, 'ewP'), receiver: val(bg, 'ewR'), receipt_no: val(bg, 'ewN'), remark: val(bg, 'ewRem'), items, items_m3 };
+      const s = val(bg, 'ewV'), p = { id: id || '', vessel_id: /^land:/.test(s) ? '' : s, place: /^land:/.test(s) ? s.slice(5) : '', date: /^land:/.test(s) ? (val(bg, 'ewMo') ? val(bg, 'ewMo') + '-01' : '') : val(bg, 'ewD'), method: val(bg, 'ewM'), port: val(bg, 'ewP'), receiver: val(bg, 'ewR'), receipt_no: val(bg, 'ewN'), remark: val(bg, 'ewRem'), items, items_m3 };
       if (!s) { toast(L('Select a vessel or onshore site', '請選擇來源（船或陸域地點）'), 'error'); return false; }
+      if (!p.date) { toast(L('Enter the date / month', '請填日期／月份'), 'error'); return false; }
       const f = bg.querySelector('#ewF').files[0];
       if (f) {
         let dataUrl = await readAsDataURL(f), name = f.name, mime = f.type || 'application/octet-stream';
@@ -4455,6 +4465,9 @@ function envWasteModal(id) {
       }
       return mut('env.waste.save', p, L('Saved', '已儲存'), btn);
     } });
+  // 陸域：日期換成月份（整月一筆）；海域：交運日期
+  const ewSrc = () => { const land = /^land:/.test(bg.querySelector('#ewV').value); bg.querySelector('#ewDWrap').style.display = land ? 'none' : ''; bg.querySelector('#ewMoWrap').style.display = land ? '' : 'none'; };
+  bg.querySelector('#ewV').addEventListener('change', ewSrc); ewSrc();
   const ewUnit = i => i.closest('.fg').querySelector('.ew-unit').value;
   // 換算成 kg：m³ × 密度 (t/m³) × 1000
   const ewKg = i => { const n = envNum(i.value); return ewUnit(i) === 'm3' ? n * Number(i.dataset.density) * 1000 : n; };
@@ -4489,7 +4502,7 @@ function envExportWaste() {
   const cats = envWasteCats().map(c => c.name), list = envWasteList().sort((a, b) => a.date.localeCompare(b.date)), [from, to] = envRange();
   list.forEach(w => Object.keys(envWasteItems(w)).forEach(k => { if (cats.indexOf(k) < 0) cats.push(k); }));
   const rows = [['日期', '船名／陸域地點', '海域／陸域', '處理方式', '港口', '清運廠商', '聯單號碼', '合計 (kg)'].concat(cats.map(c => c + ' (kg)')).concat(['以 m³ 填報', '聯單檔案', '備註', '登錄者'])];
-  list.forEach(w => { const it = envWasteItems(w); rows.push([w.date, w.vessel_name, envIsLand(w) ? '陸域' : '海域', w.method, w.port, w.receiver, w.receipt_no, w.total_kg].concat(cats.map(c => it[c] !== undefined ? it[c] : ''))
+  list.forEach(w => { const it = envWasteItems(w); rows.push([envIsLand(w) ? w.date.slice(0, 7) + '（整月）' : w.date, w.vessel_name, envIsLand(w) ? '陸域' : '海域', w.method, w.port, w.receiver, w.receipt_no, w.total_kg].concat(cats.map(c => it[c] !== undefined ? it[c] : ''))
     .concat([(m3 => Object.keys(m3).map(k => k + ' ' + m3[k] + ' m³').join('; '))(envWasteM3(w)), w.drive_id ? 'https://drive.google.com/file/d/' + w.drive_id + '/view' : '', w.remark, w.created_by])); });
   downloadCsv('ENV_waste_' + from + '_' + to + '.csv', rows);
 }
