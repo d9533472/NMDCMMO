@@ -87,7 +87,7 @@ body:not(.admin) .adm{display:none!important}
 .kpi-head{position:relative;display:flex;justify-content:space-between;align-items:center;gap:6px 14px;flex-wrap:wrap;font-size:12px;margin-bottom:12px;color:#9fb6d3}
 .kpi-head b{color:#fff;font-size:13px;letter-spacing:.04em}
 .kpi-head .live{display:inline-block;width:7px;height:7px;border-radius:50%;background:#34d399;box-shadow:0 0 0 3px rgba(52,211,153,.2),0 0 10px #34d399;margin-right:6px;vertical-align:1px}
-.kpi-grid{position:relative;display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.kpi-grid{position:relative;display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px}
 .kpi{position:relative;overflow:hidden;cursor:pointer;border-radius:12px;padding:13px 15px 8px;background:rgba(255,255,255,.055);border:1px solid rgba(255,255,255,.11);transition:transform .15s,background .15s,border-color .15s;display:flex;flex-direction:column}
 .kpi::before{content:'';position:absolute;left:0;right:0;top:0;height:2px;background:linear-gradient(90deg,var(--ac),transparent);box-shadow:0 0 12px var(--ac)}
 .kpi:hover{transform:translateY(-2px);background:rgba(255,255,255,.09);border-color:color-mix(in srgb,var(--ac) 60%,transparent)}
@@ -105,8 +105,8 @@ body:not(.admin) .adm{display:none!important}
 .tc-y{display:flex;flex-direction:column;justify-content:space-between;font-size:10.5px;color:var(--muted);text-align:right;min-width:34px;height:180px}
 .tc-plot{position:relative;flex:1;height:180px;display:flex;align-items:flex-end;gap:2px;border-bottom:1px solid var(--border)}
 .tc-plot .gl{position:absolute;left:0;right:0;border-top:1px dashed #e3e8ef;pointer-events:none}
-.tc-col{flex:1;height:100%;display:flex;align-items:flex-end;cursor:default;position:relative;min-width:0}
-.tc-bar{width:100%;border-radius:4px 4px 0 0;background:linear-gradient(180deg,#38bdf8,#1565c0);transition:filter .1s}
+.tc-col{flex:1;height:100%;display:flex;align-items:flex-end;justify-content:center;cursor:default;position:relative;min-width:0}
+.tc-bar{width:100%;max-width:34px;border-radius:4px 4px 0 0;background:linear-gradient(180deg,#38bdf8,#1565c0);transition:filter .1s}
 .tc-col:hover .tc-bar{filter:brightness(1.25) saturate(1.2)}
 .tc-x{display:flex;gap:2px;margin-left:42px;font-size:10.5px;color:var(--muted);margin-top:4px}
 .tc-x span{flex:1;text-align:center;white-space:nowrap;overflow:visible;min-width:0}
@@ -4327,7 +4327,7 @@ function envCmp(d, cur, pre) {
   if (cur === null || pre === null || !isFinite(cur) || !isFinite(pre)) return '';
   let s, txt;
   if (d.pt) { s = Math.abs(cur - pre) < 0.05 ? 0 : Math.sign(cur - pre); txt = fmtN(Math.abs(cur - pre), 1) + ' pt'; }
-  else if (!pre) { s = cur ? 1 : 0; txt = ''; }
+  else if (!pre) { s = cur ? 1 : 0; txt = cur ? L('new', '新增') : ''; }
   else { const pc = (cur - pre) / Math.abs(pre) * 100; s = Math.abs(pc) < 0.05 ? 0 : Math.sign(pc); txt = fmtN(Math.abs(pc), 1) + '%'; }
   const cls = !s || !d.good ? '' : s * d.good > 0 ? 'good' : 'bad';
   return `<span class="k-d ${cls}">${s > 0 ? '▲' : s < 0 ? '▼' : '＝'} ${txt}</span><span class="k-prev">${L('prev.', '前期')} ${fmtN(pre, d.dec)}</span>`;
