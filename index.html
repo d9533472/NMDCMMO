@@ -119,6 +119,65 @@ body:not(.admin) .adm{display:none!important}
 .wlink{color:var(--info);font-weight:600;cursor:pointer;border-bottom:1px dashed currentColor}
 .wbar{height:8px;border-radius:4px;background:linear-gradient(90deg,#fbbf24,#f59e0b)}
 .wbar.haz{background:linear-gradient(90deg,#f87171,#dc2626)}
+/* 廢棄物統計儀表板：深色主視覺（總量、液體佔比環、固液／有害分段條）＋固體、液體兩張類別卡 */
+.wd{--ws:#f59e0b;--wl:#0ea5e9;--wh:#f43f5e;--wn:#10b981;margin-bottom:18px}
+.wd-hero{position:relative;overflow:hidden;display:grid;grid-template-columns:1.2fr auto 1.4fr;gap:28px;align-items:center;padding:26px 28px;border-radius:16px;color:#e6f1fa;
+  background:radial-gradient(circle at 85% 0%,rgba(14,165,233,.28),transparent 55%),radial-gradient(circle at 0% 100%,rgba(16,185,129,.18),transparent 50%),linear-gradient(135deg,#011627,#062a45 55%,#073b4c);
+  box-shadow:0 12px 32px rgba(0,32,56,.25),inset 0 1px 0 rgba(255,255,255,.06)}
+.wd-hero::before{content:'';position:absolute;inset:0;pointer-events:none;opacity:.35;
+  background-image:linear-gradient(rgba(125,211,252,.08) 1px,transparent 1px),linear-gradient(90deg,rgba(125,211,252,.08) 1px,transparent 1px);background-size:28px 28px;
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 40%);mask-image:linear-gradient(90deg,transparent,#000 40%)}
+.wd-hero>*{position:relative;min-width:0}
+.wd-eyebrow{font-size:11px;letter-spacing:.14em;color:#7dd3fc;font-weight:600;text-transform:uppercase}
+.wd-big{font-size:46px;font-weight:700;letter-spacing:-.02em;line-height:1.1;margin:6px 0 14px;font-variant-numeric:tabular-nums;
+  background:linear-gradient(180deg,#fff,#b9e3fb);-webkit-background-clip:text;background-clip:text;color:transparent}
+.wd-big small{font-size:16px;font-weight:600;margin-left:6px;-webkit-text-fill-color:#7dd3fc}
+.wd-chips{display:flex;flex-wrap:wrap;gap:8px}
+.wd-chips span{font-size:12px;padding:5px 10px;border-radius:999px;background:rgba(255,255,255,.07);border:1px solid rgba(125,211,252,.18);color:#cfe6f5}
+.wd-chips b{color:#fff;margin-left:4px;font-variant-numeric:tabular-nums}
+.wd-ring{width:150px;height:150px;display:block;filter:drop-shadow(0 0 14px rgba(14,165,233,.35))}
+.wd-ring-bg{fill:none;stroke:rgba(255,255,255,.08);stroke-width:12}
+.wd-arc{fill:none;stroke-width:12;transform:rotate(-90deg);transform-origin:70px 70px;transition:stroke-dasharray .6s}
+.wd-ring-v{fill:#fff;font-size:26px;font-weight:700;text-anchor:middle;font-family:Inter,sans-serif}
+.wd-ring-l{fill:#7dd3fc;font-size:10px;letter-spacing:.12em;text-anchor:middle}
+.wd-splits{display:grid;gap:18px}
+.wd-split-h{display:flex;justify-content:space-between;gap:10px;font-size:12px;color:#a9c7dc;margin-bottom:8px}
+.wd-split-h span{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+.wd-split-h span:last-child{justify-content:flex-end;text-align:right}
+.wd-split-h b{color:#fff;font-size:17px;font-variant-numeric:tabular-nums}
+.wd-split-h em{font-style:normal;color:#7dd3fc}
+.wd-split-h i{width:8px;height:8px;border-radius:2px;align-self:center}
+.wd-track{display:flex;height:10px;border-radius:999px;overflow:hidden;background:rgba(255,255,255,.08);gap:2px}
+.wd-track div{transition:width .6s}
+.wd :is(.wd-track,.wd-split-h) .s{background:linear-gradient(90deg,#fcd34d,var(--ws));box-shadow:0 0 10px rgba(245,158,11,.5)}
+.wd :is(.wd-track,.wd-split-h) .l{background:linear-gradient(90deg,#67e8f9,var(--wl));box-shadow:0 0 10px rgba(14,165,233,.5)}
+.wd :is(.wd-track,.wd-split-h) .h{background:linear-gradient(90deg,#fb7185,var(--wh));box-shadow:0 0 10px rgba(244,63,94,.5)}
+.wd :is(.wd-track,.wd-split-h) .n{background:linear-gradient(90deg,#6ee7b7,var(--wn));box-shadow:0 0 10px rgba(16,185,129,.5)}
+.wd-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:16px}
+.wd .wd-card{background:var(--card);box-shadow:0 2px 10px rgba(0,32,56,.06);border:1px solid var(--border);border-radius:14px;padding:18px 20px;position:relative;overflow:hidden}
+.wd .wd-card::before{content:'';position:absolute;left:0;top:0;right:0;height:3px;background:linear-gradient(90deg,#fcd34d,var(--ws))}
+.wd .wd-card.l::before{background:linear-gradient(90deg,#67e8f9,var(--wl))}
+.wd-card-h{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding-bottom:14px;margin-bottom:6px;border-bottom:1px dashed var(--border)}
+.wd-card-t{font-size:15px;font-weight:700;color:var(--navy)}
+.wd-card.s .wd-card-t{color:#b45309}.wd-card.l .wd-card-t{color:#0369a1}
+.wd-card-s{font-size:12px;color:var(--muted);margin-top:3px}
+.wd-card-v{font-size:26px;font-weight:700;color:var(--navy);text-align:right;line-height:1.1;font-variant-numeric:tabular-nums}
+.wd-card-v small{font-size:12px;color:var(--muted);font-weight:600}
+.wd-card-p{font-size:12px;font-weight:600;color:var(--muted)}
+.wd-row{display:grid;grid-template-columns:1fr auto;gap:4px 12px;padding:10px 0;border-bottom:1px solid #eef2f6}
+.wd-row:last-child{border-bottom:0}
+.wd-row-n{font-weight:600;display:flex;align-items:center;gap:6px}
+.wd-row-v{font-size:12px;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+.wd-row-v b{font-size:14px;color:var(--text)}
+.wd-row-v span{display:inline-block;min-width:46px;margin-left:8px;color:var(--navy);font-weight:600}
+.wd-bar{grid-column:1/-1;height:6px;border-radius:999px;background:#eef2f6;overflow:hidden}
+.wd-bar div{height:100%;border-radius:999px;background:linear-gradient(90deg,#fcd34d,var(--ws))}
+.wd-card.l .wd-bar div{background:linear-gradient(90deg,#67e8f9,var(--wl))}
+.wd-row-m{grid-column:1/-1;font-size:11px;color:var(--muted-2)}
+.wd-haz{font-size:10px;font-weight:700;letter-spacing:.04em;padding:1px 6px;border-radius:4px;color:#be123c;background:#ffe4e6;border:1px solid #fecdd3}
+.wd-none{padding:18px 0;text-align:center;color:var(--muted-2);font-size:13px}
+@media(max-width:1000px){.wd-hero{grid-template-columns:1fr auto}.wd-splits{grid-column:1/-1}}
+@media(max-width:700px){.wd-cards{grid-template-columns:1fr}.wd-hero{grid-template-columns:minmax(0,1fr);padding:20px 16px;gap:18px}.wd-split-h{flex-wrap:wrap}.wd-mid{justify-self:center}.wd-big{font-size:38px}}
 /* 左側分區：標題可收合（每台裝置記住收合狀態） */
 .nav-group+.nav-group{margin-top:6px;border-top:1px solid rgba(255,255,255,.08);padding-top:4px}
 .nav-gh{display:flex;align-items:center;gap:6px;padding:10px 18px 6px;font-size:11.5px;font-weight:700;letter-spacing:.08em;color:#8fa3bb;cursor:pointer;user-select:none}
@@ -4574,19 +4633,40 @@ function envWaste() {
   // 固體、液體分兩段列，各有小計
   const grp = [[false, L('Solid', '固體')], [true, L('Liquid', '液體')]].map(([liq, t]) => { const ks = cats.filter(k => envWasteLiq(k) === liq);
     return { t, ks, kg: ks.reduce((n, k) => n + byCat[k].kg, 0), n: list.filter(w => Object.keys(envWasteItems(w)).some(k => ks.includes(k))).length }; });
-  $('envBody').innerHTML = `<div class="stat-grid">
-      <div class="stat amber"><div class="v">${fmtN(total, 0)}</div><div class="l">${L('Total waste (kg)', '廢棄物總量 (kg)')}${list.some(envIsLand) ? '<br>' + L('Offshore', '海域') + ' ' + fmtN(list.filter(w => !envIsLand(w)).reduce((n, w) => n + envNum(w.total_kg), 0), 0) + ' · ' + L('Onshore', '陸域') + ' ' + fmtN(list.filter(envIsLand).reduce((n, w) => n + envNum(w.total_kg), 0), 0) : ''}</div></div>
-      <div class="stat red"><div class="v">${fmtN(hazKg, 0)}</div><div class="l">${L('Hazardous (kg)', '有害 (kg)')} · ${pct(hazKg)}</div></div>
-      <div class="stat green"><div class="v">${fmtN(catKg - hazKg, 0)}</div><div class="l">${L('Non-hazardous (kg)', '無害 (kg)')} · ${pct(catKg - hazKg)}</div></div>
-      ${grp.map(g => `<div class="stat"><div class="v">${fmtN(g.kg, 0)}</div><div class="l">${g.t} (kg) · ${pct(g.kg)}</div></div>`).join('')}
-      <div class="stat blue"><div class="v">${list.length}</div><div class="l">${L('Deliveries', '交運筆數')}</div></div>
+  const off = list.filter(w => !envIsLand(w)).reduce((n, w) => n + envNum(w.total_kg), 0), land = total - off, liqKg = grp[1].kg;
+  const sh = n => catKg ? n / catKg * 100 : 0, C = 2 * Math.PI * 54;
+  // 甜甜圈：固體／液體佔比；分段條：有害／無害
+  const ring = `<svg class="wd-ring" viewBox="0 0 140 140"><defs>
+      <linearGradient id="wdS" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fcd34d"/><stop offset="1" stop-color="#f59e0b"/></linearGradient>
+      <linearGradient id="wdL" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#67e8f9"/><stop offset="1" stop-color="#0ea5e9"/></linearGradient></defs>
+    <circle cx="70" cy="70" r="54" class="wd-ring-bg"/>
+    ${catKg ? `<circle cx="70" cy="70" r="54" stroke="url(#wdS)" stroke-dasharray="${C * sh(grp[0].kg) / 100} ${C}" class="wd-arc"/>
+    <circle cx="70" cy="70" r="54" stroke="url(#wdL)" stroke-dasharray="${C * sh(liqKg) / 100} ${C}" stroke-dashoffset="${-C * sh(grp[0].kg) / 100}" class="wd-arc"/>` : ''}
+    <text x="70" y="66" class="wd-ring-v">${fmtN(sh(liqKg), 0)}%</text><text x="70" y="86" class="wd-ring-l">${L('LIQUID', '液體佔比')}</text></svg>`;
+  const split = (a, b) => `<div class="wd-split"><div class="wd-split-h"><span><i class="${a.c}"></i>${a.t}<b>${fmtN(a.kg, 0)}</b><em>${fmtN(sh(a.kg), 1)}%</em></span>
+      <span><i class="${b.c}"></i>${b.t}<b>${fmtN(b.kg, 0)}</b><em>${fmtN(sh(b.kg), 1)}%</em></span></div>
+    <div class="wd-track"><div class="${a.c}" style="width:${sh(a.kg)}%"></div><div class="${b.c}" style="width:${sh(b.kg)}%"></div></div></div>`;
+  const card = (g, cls, ico) => { const max = Math.max(1, ...g.ks.map(k => byCat[k].kg));
+    return `<div class="wd-card ${cls}"><div class="wd-card-h"><div><div class="wd-card-t">${ico} ${g.t}</div><div class="wd-card-s">${g.ks.length} ${L('categories', '類別')} · ${g.n} ${L('deliveries', '筆交運')}</div></div>
+        <div class="wd-card-v">${fmtN(g.kg, 0)}<small> kg</small><div class="wd-card-p">${fmtN(sh(g.kg), 1)}%</div></div></div>
+      ${g.ks.length ? g.ks.map(k => `<div class="wd-row"><div class="wd-row-n">${esc(biName(k))}${envWasteHaz(k) ? `<span class="wd-haz">${L('HAZ', '有害')}</span>` : ''}</div>
+        <div class="wd-row-v"><b>${fmtN(byCat[k].kg, 1)}</b> kg<span>${fmtN(sh(byCat[k].kg), 1)}%</span></div>
+        <div class="wd-bar"><div style="width:${Math.max(1.5, byCat[k].kg / max * 100)}%"></div></div>
+        <div class="wd-row-m">${byCat[k].n} ${L('deliveries', '筆')}${byCat[k].m3 ? ` · ${fmtN(byCat[k].m3, 2)} m³` : ''}</div></div>`).join('')
+        : `<div class="wd-none">${L('None in this period', '這段期間沒有')}</div>`}</div>`; };
+  $('envBody').innerHTML = `<div class="wd">
+      <div class="wd-hero">
+        <div class="wd-kpi"><div class="wd-eyebrow">${L('TOTAL WASTE', '廢棄物總量')} · ${esc(from)} ～ ${esc(to)}</div>
+          <div class="wd-big">${fmtN(total, 0)}<small>kg</small></div>
+          <div class="wd-chips"><span>🌊 ${L('Offshore', '海域')} <b>${fmtN(off, 0)}</b></span>${land ? `<span>🏗 ${L('Onshore', '陸域')} <b>${fmtN(land, 0)}</b></span>` : ''}<span>🚚 ${L('Deliveries', '交運')} <b>${list.length}</b></span></div></div>
+        <div class="wd-mid">${ring}</div>
+        <div class="wd-splits">
+          ${split({ t: L('Solid', '固體'), kg: grp[0].kg, c: 's' }, { t: L('Liquid', '液體'), kg: liqKg, c: 'l' })}
+          ${split({ t: L('Hazardous', '有害'), kg: hazKg, c: 'h' }, { t: L('Non-hazardous', '無害'), kg: catKg - hazKg, c: 'n' })}</div>
+      </div>
+      ${cats.length ? `<div class="wd-cards">${card(grp[0], 's', '◼')}${card(grp[1], 'l', '💧')}</div>`
+        : `<div class="section"><div class="empty">${L('No waste deliveries in this period', '這段期間沒有廢棄物交運紀錄')}</div></div>`}
     </div>
-    <div class="section"><div class="section-header"><h3>🗑 ${L('By category', '各類別總量')} · ${esc(from)} ～ ${esc(to)}</h3></div>
-    ${cats.length ? `<div class="table-wrap"><table class="tbl"><tr><th>${L('Category', '類別')}</th><th>${L('Deliveries', '筆數')}</th><th>${L('Total (kg)', '總量 (kg)')}</th><th>${L('of which entered in m³', '其中以 m³ 填報')}</th><th>%</th></tr>
-      ${grp.filter(g => g.ks.length).map(g => g.ks.map(k => `<tr><td>${esc(biName(k))}${envHazTag(k)}</td><td class="mono">${byCat[k].n}</td><td class="mono"><b>${fmtN(byCat[k].kg, 1)}</b></td><td class="mono">${byCat[k].m3 ? fmtN(byCat[k].m3, 2) + ' m³' : '—'}</td><td class="mono">${catKg ? fmtN(byCat[k].kg / catKg * 100, 1) : 0}%</td></tr>`).join('')
-        + `<tr style="font-weight:700;background:var(--bg2,rgba(0,0,0,.03))"><td>${g.t} ${L('subtotal', '小計')}</td><td class="mono">${g.n}</td><td class="mono">${fmtN(g.kg, 1)}</td><td></td><td class="mono">${pct(g.kg)}</td></tr>`).join('')}
-      <tr style="font-weight:700"><td>${L('Total', '合計')}</td><td class="mono">${list.length}</td><td class="mono">${fmtN(total, 1)}</td><td></td><td class="mono">100%</td></tr></table></div>`
-      : `<div class="empty">${L('No waste deliveries in this period', '這段期間沒有廢棄物交運紀錄')}</div>`}</div>
   <div class="section"><div class="section-header"><div class="toolbar">
       <span class="muted small">${esc(from)} ～ ${esc(to)} · ${list.length} ${L('deliveries', '筆')} · ${fmtN(total, 1)} kg</span></div>
       <div class="toolbar"><button class="btn btn-sm" onclick="envExportWaste()">⬇ CSV</button><button class="btn btn-green btn-sm ew" onclick="envWasteModal()">＋ ${L('Add delivery', '新增交運')}</button></div></div>
