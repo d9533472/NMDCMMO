@@ -153,6 +153,8 @@ body:not(.admin) .adm{display:none!important}
 .wd :is(.wd-track,.wd-split-h) .l{background:linear-gradient(90deg,#67e8f9,var(--wl));box-shadow:0 0 10px rgba(14,165,233,.5)}
 .wd :is(.wd-track,.wd-split-h) .h{background:linear-gradient(90deg,#fb7185,var(--wh));box-shadow:0 0 10px rgba(244,63,94,.5)}
 .wd :is(.wd-track,.wd-split-h) .n{background:linear-gradient(90deg,#6ee7b7,var(--wn));box-shadow:0 0 10px rgba(16,185,129,.5)}
+.wd-pct{display:flex;justify-content:flex-end;align-items:center;gap:10px;flex-wrap:wrap;margin-top:16px;font-size:12px;color:var(--muted)}
+.wd-pct+.wd-cards{margin-top:10px}
 .wd-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:16px}
 .wd .wd-card{background:var(--card);box-shadow:0 2px 10px rgba(0,32,56,.06);border:1px solid var(--border);border-radius:14px;padding:18px 20px;position:relative;overflow:hidden}
 .wd .wd-card::before{content:'';position:absolute;left:0;top:0;right:0;height:3px;background:linear-gradient(90deg,#fcd34d,var(--ws))}
@@ -4646,11 +4648,13 @@ function envWaste() {
   const split = (a, b) => `<div class="wd-split"><div class="wd-split-h"><span><i class="${a.c}"></i>${a.t}<b>${fmtN(a.kg, 0)}</b><em>${fmtN(sh(a.kg), 1)}%</em></span>
       <span><i class="${b.c}"></i>${b.t}<b>${fmtN(b.kg, 0)}</b><em>${fmtN(sh(b.kg), 1)}%</em></span></div>
     <div class="wd-track"><div class="${a.c}" style="width:${sh(a.kg)}%"></div><div class="${b.c}" style="width:${sh(b.kg)}%"></div></div></div>`;
+  // 類別 %：合併＝佔全部廢棄物；分開＝佔自己那一類（固體或液體）
+  const sep = ENV.wdPct === 'grp', rp = (kg, g) => sep ? (g.kg ? kg / g.kg * 100 : 0) : sh(kg);
   const card = (g, cls, ico) => { const max = Math.max(1, ...g.ks.map(k => byCat[k].kg));
     return `<div class="wd-card ${cls}"><div class="wd-card-h"><div><div class="wd-card-t">${ico} ${g.t}</div><div class="wd-card-s">${g.ks.length} ${L('categories', '類別')} · ${g.n} ${L('deliveries', '筆交運')}</div></div>
         <div class="wd-card-v">${fmtN(g.kg, 0)}<small> kg</small><div class="wd-card-p">${fmtN(sh(g.kg), 1)}%</div></div></div>
       ${g.ks.length ? g.ks.map(k => `<div class="wd-row"><div class="wd-row-n">${esc(biName(k))}${envWasteHaz(k) ? `<span class="wd-haz">${L('HAZ', '有害')}</span>` : ''}</div>
-        <div class="wd-row-v"><b>${fmtN(byCat[k].kg, 1)}</b> kg<span>${fmtN(sh(byCat[k].kg), 1)}%</span></div>
+        <div class="wd-row-v"><b>${fmtN(byCat[k].kg, 1)}</b> kg<span>${fmtN(rp(byCat[k].kg, g), 1)}%</span></div>
         <div class="wd-bar"><div style="width:${Math.max(1.5, byCat[k].kg / max * 100)}%"></div></div>
         <div class="wd-row-m">${byCat[k].n} ${L('deliveries', '筆')}${byCat[k].m3 ? ` · ${fmtN(byCat[k].m3, 2)} m³` : ''}</div></div>`).join('')
         : `<div class="wd-none">${L('None in this period', '這段期間沒有')}</div>`}</div>`; };
@@ -4664,7 +4668,10 @@ function envWaste() {
           ${split({ t: L('Solid', '固體'), kg: grp[0].kg, c: 's' }, { t: L('Liquid', '液體'), kg: liqKg, c: 'l' })}
           ${split({ t: L('Hazardous', '有害'), kg: hazKg, c: 'h' }, { t: L('Non-hazardous', '無害'), kg: catKg - hazKg, c: 'n' })}</div>
       </div>
-      ${cats.length ? `<div class="wd-cards">${card(grp[0], 's', '◼')}${card(grp[1], 'l', '💧')}</div>`
+      ${cats.length ? `<div class="wd-pct"><span>${L('Category %', '類別百分比')}</span><div class="seg">
+          <button class="${sep ? '' : 'on'}" onclick="ENV.wdPct='all';envWaste()">${L('Combined (of all waste)', '合併計算（佔全部）')}</button>
+          <button class="${sep ? 'on' : ''}" onclick="ENV.wdPct='grp';envWaste()">${L('Separate (within solid / liquid)', '分開計算（佔固體／液體）')}</button></div></div>
+        <div class="wd-cards">${card(grp[0], 's', '◼')}${card(grp[1], 'l', '💧')}</div>`
         : `<div class="section"><div class="empty">${L('No waste deliveries in this period', '這段期間沒有廢棄物交運紀錄')}</div></div>`}
     </div>
   <div class="section"><div class="section-header"><div class="toolbar">
