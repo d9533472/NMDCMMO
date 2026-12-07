@@ -10,7 +10,7 @@
 // 角色：admin（全部，固定）＋後台自訂角色（Roles 表，勾選 PERMS 裡的功能）；預設 mmo（填報批次）、viewer（唯讀共用帳號）
 // ============================================================
 
-const VERSION = '1.10.26';
+const VERSION = '1.10.27';
 // 自動編號的批次從 10 號開始（1–9 號是年初作業，之後手動補登）
 const FIRST_AUTO_SHIFT_NO = 10;
 const ROOT_FOLDER_ID = '1uVkbv4tndRVERhrHmHUzaTvPlHaFV4em';
@@ -74,7 +74,7 @@ const DEFAULT_SETTINGS = {
   weather_wind_limit: '25',
   // 環保：燃料每行「名稱, 密度 kg/L, CO₂ 排放係數 t/t 燃料」（係數依 IMO MEPC.308(73)）
   env_fuels: 'MGO, 0.85, 3.206\nMDO, 0.89, 3.206\nVLSFO, 0.94, 3.151\nHFO, 0.98, 3.114',
-  env_waste_cats: '塑膠 Plastics\n食物廢棄物 Food waste\n生活廢棄物 Domestic waste\n廢食用油 Cooking oil\n焚化爐灰燼 Incinerator ash\n作業廢棄物 Operational waste\n電子廢棄物 E-waste\n有害廢棄物 Hazardous waste\n油泥 Oil sludge\n艙底油水 Oily bilge water\n污水 Sewage\n資源回收 Recyclables',
+  env_waste_cats: '生活廢棄物 Domestic waste\n資源回收 Recyclables\n食物廢棄物 Food waste\n塑膠 Plastics\n廢食用油 Cooking oil\n焚化爐灰燼 Incinerator ash\n作業廢棄物 Operational waste\n電子廢棄物 E-waste\n有害廢棄物 Hazardous waste\n油泥 Oil sludge\n艙底油水 Oily bilge water\n污水 Sewage',
   env_waste_methods: '上岸交運 Landed ashore\n船上焚化 Incinerated on board\n依 MARPOL 排放 Discharged per MARPOL\n資源回收 Recycled',
   env_incident_types: '漏油／溢油 Oil spill\n化學品洩漏 Chemical spill\n物品落海 Object overboard\n廢棄物不當排放 Improper discharge\n其他 Other',
   env_incident_places: '工地 A Site A\n工地 B Site B',   // 環境事件地點（船舶以外）
@@ -573,6 +573,18 @@ function ensureSchema_() {
     if (!props.getProperty('scopes_pipeline')) {
       Repo.update('Settings', 'scopes', { value: DEFAULT_SETTINGS.scopes });
       props.setProperty('scopes_pipeline', '1');
+      bumpRev_();
+    }
+    // v1.10.27：廢棄物類別排序一次（生活廢棄物、資源回收、食物廢棄物在前，其他維持原順序）；之後後台可自行拖曳排序
+    if (!props.getProperty('v11027_waste_order')) {
+      const cur = Repo.all('Settings').find(x => x.key === 'env_waste_cats');
+      if (cur) {
+        const first = ['生活廢棄物', '資源回收', '食物廢棄物'], ls = String(cur.value).split('\n').map(x => x.trim()).filter(Boolean);
+        const rank = l => { const i = first.indexOf(l.split(/[\s,，]+/)[0]); return i < 0 ? first.length : i; };
+        const sorted = ls.map((l, i) => ({ l, i })).sort((a, b) => rank(a.l) - rank(b.l) || a.i - b.i).map(x => x.l);
+        if (sorted.join('\n') !== ls.join('\n')) Repo.update('Settings', 'env_waste_cats', { value: sorted.join('\n') });
+      }
+      props.setProperty('v11027_waste_order', '1');
       bumpRev_();
     }
     props.setProperty('schema_version', VERSION);
