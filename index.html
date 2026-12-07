@@ -4190,6 +4190,8 @@ const ENV_WASTE_DENSITY = { '塑膠': 0.05, '食物廢棄物': 0.5, '生活廢�
   '電子廢棄物': 0.3, '有害廢棄物': 1, '油泥': 0.95, '艙底油水': 0.95, '污水': 1, '資源回收': 0.1 };
 // 預設算「有害」的類別；後台類別那行第三欄寫「有害／無害」可覆寫
 const ENV_WASTE_HAZ = ['有害廢棄物', '電子廢棄物', '油泥', '艙底油水'];
+// 預設算「液體」的類別（統計分液體／固體用）；後台類別表「形態」欄可覆寫
+const ENV_WASTE_LIQ = ['廢食用油', '油泥', '艙底油水', '污水'];
 // 廢棄物處理排放係數（kg CO₂e／kg 廢棄物）預設值；後台類別那行第四欄可覆寫
 // 來源：環境部碳足跡排放係數（data.moenv.gov.tw cfp_p_02）；查無對應項目者用英國 DESNZ 2025「Waste disposal」或相近處理服務代用（標 *）
 // 塑膠*、生活、作業：一般廢棄物焚化（岡山焚化廠 2020，360 kg/t）；食物：有機廢棄物轉化肥料（2017）；焚化爐灰燼、有害：有害事業廢棄物固化（2020）；
@@ -4201,8 +4203,9 @@ function envWasteCats() {
   return lines(S.settings.env_waste_cats).map(l => {
     const a = l.split(/[,，]/).map(x => x.trim()), d = parseFloat(a[1]), h = (a[2] || '').toLowerCase(), base = a[0].split(/\s+/)[0];
     const f = a[3] !== undefined && a[3] !== '' && parseFloat(a[3]) >= 0 ? parseFloat(a[3]) : '';
+    const ex = a.slice(4), liq = ex.some(x => /^(液體|liquid)$/i.test(x)) ? true : ex.some(x => /^(固體|solid)$/i.test(x)) ? false : ENV_WASTE_LIQ.includes(base);
     return { name: a[0], dens: d > 0 ? d : '', density: d > 0 ? d : (ENV_WASTE_DENSITY[base] || 1), cfs: f, cf: f !== '' ? f : (ENV_WASTE_CO2[base] || 0),
-      hidden: /^(隱藏|hidden|hide)$/i.test(a[4] || ''),
+      hidden: ex.some(x => /^(隱藏|hidden|hide)$/i.test(x)), liq,
       haz: /^(有害|hazardous|h|y|true|1)$/.test(h) ? true : /^(無害|non-hazardous|n|false|0)$/.test(h) ? false : ENV_WASTE_HAZ.includes(base) };
   }).filter(c => c.name);
 }
@@ -4220,6 +4223,9 @@ const envWasteCf = name => { const c = envWasteCats().find(x => x.name === name)
 const envWasteCo2 = byCat => Object.keys(byCat).reduce((n, k) => n + envNum(byCat[k]) * envWasteCf(k), 0) / 1000;   // t CO₂e
 const envWasteHaz = name => { const c = envWasteCats().find(x => x.name === name); return c ? c.haz : ENV_WASTE_HAZ.includes(String(name).split(/\s+/)[0]); };
 const envHazTag = name => envWasteHaz(name) ? ` <span class="tag red">${L('Hazardous', '有害')}</span>` : '';
+/** 液體／固體（統計分開列） */
+const envWasteLiq = name => { const c = envWasteCats().find(x => x.name === name); return c ? c.liq : ENV_WASTE_LIQ.includes(String(name).split(/\s+/)[0]); };
+const envLiqTag = name => envWasteLiq(name) ? ` <span class="tag blue">${L('Liquid', '液體')}</span>` : ` <span class="tag">${L('Solid', '固體')}</span>`;
 /** 用 m³ 填的類別：{類別: 體積}（items 裡一律存換算後的 kg） */
 function envWasteM3(w) { return json(w.items_m3, {}); }
 /** noLand：不算陸域（跟前期比較時，本期陸域月份還沒結束就兩邊都扣掉） */
@@ -4492,7 +4498,8 @@ function envWasteBreak(key) {
   const cats = Object.keys(r.byCat).filter(k => r.byCat[k]).sort((a, b) => r.byCat[b] - r.byCat[a]), max = Math.max(...cats.map(k => r.byCat[k]));
   const sum = cats.reduce((n, k) => n + r.byCat[k], 0), haz = cats.filter(envWasteHaz).reduce((n, k) => n + r.byCat[k], 0), [from, to] = envRange();
   openModal(`🗑 ${esc(name)} · ${L('Waste by category', '廢棄物分類')}`, `
-    <div class="small muted" style="margin-bottom:10px">${esc(from)} ～ ${esc(to)} · ${L('Total', '合計')} <b>${fmtN(sum, 1)} kg</b> · ${L('Hazardous', '有害')} ${fmtN(haz, 1)} kg（${sum ? fmtN(haz / sum * 100, 1) : 0}%）</div>
+    <div class="small muted" style="margin-bottom:10px">${esc(from)} ～ ${esc(to)} · ${L('Total', '合計')} <b>${fmtN(sum, 1)} kg</b> · ${L('Hazardous', '有害')} ${fmtN(haz, 1)} kg（${sum ? fmtN(haz / sum * 100, 1) : 0}%）
+      ${(liq => ` · ${L('Solid', '固體')} ${fmtN(sum - liq, 1)} kg · ${L('Liquid', '液體')} ${fmtN(liq, 1)} kg`)(cats.filter(envWasteLiq).reduce((n, k) => n + r.byCat[k], 0))}</div>
     <div class="table-wrap"><table class="tbl"><tr><th>${L('Category', '類別')}</th><th style="width:34%"></th><th>kg</th><th>%</th><th>CO₂e (kg)</th></tr>
       ${cats.map(k => `<tr><td>${esc(biName(k))}${envHazTag(k)}</td><td><div class="wbar ${envWasteHaz(k) ? 'haz' : ''}" style="width:${Math.max(2, r.byCat[k] / max * 100)}%"></div></td>
         <td class="mono">${fmtN(r.byCat[k], 1)}</td><td class="mono">${fmtN(r.byCat[k] / sum * 100, 1)}%</td><td class="mono">${fmtN(r.byCat[k] * envWasteCf(k), 1)}</td></tr>`).join('')}
@@ -4564,15 +4571,20 @@ function envWaste() {
   const cats = Array.from(new Set(envWasteCats().map(c => c.name).concat(Object.keys(byCat)))).filter(k => byCat[k]).sort((a, b) => byCat[b].kg - byCat[a].kg);
   const catKg = cats.reduce((n, k) => n + byCat[k].kg, 0), hazKg = cats.filter(envWasteHaz).reduce((n, k) => n + byCat[k].kg, 0);
   const pct = n => catKg ? fmtN(n / catKg * 100, 1) + '%' : '—';
+  // 固體、液體分兩段列，各有小計
+  const grp = [[false, L('Solid', '固體')], [true, L('Liquid', '液體')]].map(([liq, t]) => { const ks = cats.filter(k => envWasteLiq(k) === liq);
+    return { t, ks, kg: ks.reduce((n, k) => n + byCat[k].kg, 0), n: list.filter(w => Object.keys(envWasteItems(w)).some(k => ks.includes(k))).length }; });
   $('envBody').innerHTML = `<div class="stat-grid">
       <div class="stat amber"><div class="v">${fmtN(total, 0)}</div><div class="l">${L('Total waste (kg)', '廢棄物總量 (kg)')}${list.some(envIsLand) ? '<br>' + L('Offshore', '海域') + ' ' + fmtN(list.filter(w => !envIsLand(w)).reduce((n, w) => n + envNum(w.total_kg), 0), 0) + ' · ' + L('Onshore', '陸域') + ' ' + fmtN(list.filter(envIsLand).reduce((n, w) => n + envNum(w.total_kg), 0), 0) : ''}</div></div>
       <div class="stat red"><div class="v">${fmtN(hazKg, 0)}</div><div class="l">${L('Hazardous (kg)', '有害 (kg)')} · ${pct(hazKg)}</div></div>
       <div class="stat green"><div class="v">${fmtN(catKg - hazKg, 0)}</div><div class="l">${L('Non-hazardous (kg)', '無害 (kg)')} · ${pct(catKg - hazKg)}</div></div>
+      ${grp.map(g => `<div class="stat"><div class="v">${fmtN(g.kg, 0)}</div><div class="l">${g.t} (kg) · ${pct(g.kg)}</div></div>`).join('')}
       <div class="stat blue"><div class="v">${list.length}</div><div class="l">${L('Deliveries', '交運筆數')}</div></div>
     </div>
     <div class="section"><div class="section-header"><h3>🗑 ${L('By category', '各類別總量')} · ${esc(from)} ～ ${esc(to)}</h3></div>
     ${cats.length ? `<div class="table-wrap"><table class="tbl"><tr><th>${L('Category', '類別')}</th><th>${L('Deliveries', '筆數')}</th><th>${L('Total (kg)', '總量 (kg)')}</th><th>${L('of which entered in m³', '其中以 m³ 填報')}</th><th>%</th></tr>
-      ${cats.map(k => `<tr><td>${esc(biName(k))}${envHazTag(k)}</td><td class="mono">${byCat[k].n}</td><td class="mono"><b>${fmtN(byCat[k].kg, 1)}</b></td><td class="mono">${byCat[k].m3 ? fmtN(byCat[k].m3, 2) + ' m³' : '—'}</td><td class="mono">${catKg ? fmtN(byCat[k].kg / catKg * 100, 1) : 0}%</td></tr>`).join('')}
+      ${grp.filter(g => g.ks.length).map(g => g.ks.map(k => `<tr><td>${esc(biName(k))}${envHazTag(k)}</td><td class="mono">${byCat[k].n}</td><td class="mono"><b>${fmtN(byCat[k].kg, 1)}</b></td><td class="mono">${byCat[k].m3 ? fmtN(byCat[k].m3, 2) + ' m³' : '—'}</td><td class="mono">${catKg ? fmtN(byCat[k].kg / catKg * 100, 1) : 0}%</td></tr>`).join('')
+        + `<tr style="font-weight:700;background:var(--bg2,rgba(0,0,0,.03))"><td>${g.t} ${L('subtotal', '小計')}</td><td class="mono">${g.n}</td><td class="mono">${fmtN(g.kg, 1)}</td><td></td><td class="mono">${pct(g.kg)}</td></tr>`).join('')}
       <tr style="font-weight:700"><td>${L('Total', '合計')}</td><td class="mono">${list.length}</td><td class="mono">${fmtN(total, 1)}</td><td></td><td class="mono">100%</td></tr></table></div>`
       : `<div class="empty">${L('No waste deliveries in this period', '這段期間沒有廢棄物交運紀錄')}</div>`}</div>
   <div class="section"><div class="section-header"><div class="toolbar">
@@ -5059,9 +5071,9 @@ function adminSettings() {
       <div class="fg full"><label>${L('Fuels (name, density kg/L, CO₂ factor t CO₂ per t fuel — one per line)', '燃料（每行：名稱, 密度 kg/L, CO₂ 排放係數 t CO₂／t 燃料）')}</label><textarea id="st_env_fuels" class="mono" rows="4">${esc(st.env_fuels)}</textarea>
         <span class="small muted">${L('CO₂ = m³ × density (t/m³ = kg/L) × factor. Default factors follow IMO MEPC.308(73); densities are typical values — use your bunker delivery notes if you have them.', 'CO₂＝用油 m³ × 密度（t/m³，數值同 kg/L）× 係數。預設係數依 IMO MEPC.308(73)；密度為一般值，有加油單（BDN）請以實際密度為準。')}</span></div>
       <div class="fg full"><label>${L('Waste categories', '廢棄物類別')}</label>
-        <div class="table-wrap"><table class="tbl" id="stWasteCats"><tr><th style="width:28px"></th><th>${L('Show', '顯示')}</th><th>${L('Name (“中文 English”)', '名稱（中文 English）')}</th><th>${L('Density t/m³ (for m³ → kg)', '密度 t/m³（m³ 換算 kg 用）')}</th><th>${L('Type', '性質')}</th><th>${L('Treatment CO₂e kg/kg', '處理排放係數 kg CO₂e/kg')}</th><th></th></tr>
+        <div class="table-wrap"><table class="tbl" id="stWasteCats"><tr><th style="width:28px"></th><th>${L('Show', '顯示')}</th><th>${L('Name (“中文 English”)', '名稱（中文 English）')}</th><th>${L('Density t/m³ (for m³ → kg)', '密度 t/m³（m³ 換算 kg 用）')}</th><th>${L('Type', '性質')}</th><th>${L('State', '形態')}</th><th>${L('Treatment CO₂e kg/kg', '處理排放係數 kg CO₂e/kg')}</th><th></th></tr>
           ${envWasteCats().map(c => envCatRow(c)).join('')}</table></div>
-        <div class="toolbar" style="margin-top:6px"><button type="button" class="btn btn-green btn-sm" onclick="$('stWasteCats').insertAdjacentHTML('beforeend',envCatRow({name:'',dens:'',haz:false,cfs:'',hidden:false}))">＋ ${L('Add category', '新增類別')}</button></div>
+        <div class="toolbar" style="margin-top:6px"><button type="button" class="btn btn-green btn-sm" onclick="$('stWasteCats').insertAdjacentHTML('beforeend',envCatRow({name:'',dens:'',haz:false,liq:false,cfs:'',hidden:false}))">＋ ${L('Add category', '新增類別')}</button></div>
         <span class="small muted">${L('Drag ⋮⋮ to reorder — this is the order of the fields when adding waste. Untick “Show” to hide a category from the add form (past records and reports still include it).', '拖曳 ⋮⋮ 調整順序＝新增廢棄物時的欄位順序；取消勾選「顯示」＝新增時不顯示該類別（已登錄的紀錄與報表照常計算）。')}<br>${L('Blank density = built-in estimate for common categories, otherwise 1. Removing a category does not change past records.', '密度留白＝常見類別用內建估計值，其他用 1。刪除類別不會影響已登錄的紀錄。')}<br>${L('Treatment factor blank = built-in default (MOENV carbon-footprint factors; UK DESNZ 2025 or a similar treatment service where MOENV has none — plastics, cooking oil, oil sludge and bilge water are proxies). Enter your own factor to override; 0 = not counted.', '處理排放係數留白＝內建預設（環境部碳足跡排放係數；環境部查無者用英國 DESNZ 2025 或相近處理服務代用，塑膠、廢食用油、油泥、艙底油水為代用值）。有專案指定係數請直接填入覆寫；填 0＝不計。')}</span></div>
       ${ta('env_waste_methods', 'Waste disposal methods', '廢棄物處理方式', '', 4)}
       ${ta('env_land_sites', 'Onshore waste sources (one per line)', '陸域廢棄物來源地點（每行一個）', L('Waste deliveries can be recorded under a vessel or one of these sites; onshore waste counts in the totals and CO₂e, shown separately as “Onshore”.', '廢棄物交運可記在船或這些地點底下；陸域廢棄物計入總量與 CO₂e，並另列「陸域」小計。'), 3)}
@@ -5103,12 +5115,13 @@ async function showLinkKey(btn, regenerate) {
   catch (e) { toast('❌ ' + e.message, 'error'); }
   btn.disabled = false;
 }
-/** 後台廢棄物類別表的一列；存檔時組回「名稱, 密度, 有害／無害」一行一個 */
+/** 後台廢棄物類別表的一列；存檔時組回「名稱, 密度, 有害／無害, 係數[, 隱藏], 固體／液體」一行一個 */
 function envCatRow(c) {
   return `<tr class="st-wc"><td class="wc-drag" title="${L('Drag to reorder', '拖曳調整順序')}" onpointerdown="envCatDrag(event)">⋮⋮</td>
     <td style="text-align:center"><input type="checkbox" class="wc-v" ${c.hidden ? '' : 'checked'} style="width:18px;height:18px"></td><td><input class="wc-n" value="${esc(c.name)}" style="min-width:160px"></td>
     <td><input class="wc-d mono" type="number" step="any" min="0" inputmode="decimal" value="${esc(c.dens)}" placeholder="${c.name ? envWasteDensity(c.name) : 1}" style="width:110px"></td>
     <td><select class="wc-h" style="width:auto">${opts([{ v: '無害', t: L('Non-hazardous', '無害') }, { v: '有害', t: L('Hazardous', '有害') }], c.haz ? '有害' : '無害')}</select></td>
+    <td><select class="wc-l" style="width:auto">${opts([{ v: '固體', t: L('Solid', '固體') }, { v: '液體', t: L('Liquid', '液體') }], c.liq ? '液體' : '固體')}</select></td>
     <td><input class="wc-f mono" type="number" step="any" min="0" inputmode="decimal" value="${esc(c.cfs)}" placeholder="${c.name ? envWasteCf(c.name) : 0}" style="width:110px"></td>
     <td><button type="button" class="btn btn-danger btn-sm" onclick="this.closest('tr').remove()">🗑</button></td></tr>`;
 }
@@ -5131,6 +5144,7 @@ function saveSettings(btn) {
     const n = tr.querySelector('.wc-n').value.replace(/[,，]/g, ' ').trim(), d = tr.querySelector('.wc-d').value.trim();
     const row = [n, d, tr.querySelector('.wc-h').value, tr.querySelector('.wc-f').value.trim()];
     if (!tr.querySelector('.wc-v').checked) row.push('隱藏');
+    row.push(tr.querySelector('.wc-l').value);
     return n ? row.join(', ') : '';
   }).filter(Boolean).join('\n');
   ['project_name', 'pre_watch_min', 'alert_zone_m', 'watch_zone_m', 'response_min', 'repre_pause_min', 'mmo_dist_tol_m', 'sites', 'crew_slots', 'scopes', 'species', 'pause_reasons', 'ais_api_url', 'ais_api_key', 'weather_name', 'weather_points', 'weather_wave_limit', 'weather_wind_limit', 'google_maps_key', 'pos_interval_min', 'track_interval_min', 'env_fuels', 'env_waste_methods', 'env_land_sites', 'env_incident_types', 'env_incident_places', 'env_zero_start',
