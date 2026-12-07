@@ -177,6 +177,8 @@ body:not(.admin) .adm{display:none!important}
 .wd-card.l .wd-bar div{background:linear-gradient(90deg,#67e8f9,var(--wl))}
 .wd-row-m{grid-column:1/-1;font-size:11px;color:var(--muted-2)}
 .wd-haz{font-size:10px;font-weight:700;letter-spacing:.04em;padding:1px 6px;border-radius:4px;color:#be123c;background:#ffe4e6;border:1px solid #fecdd3}
+.wd-more{display:block;width:100%;margin-top:8px;padding:8px 0;border:1px dashed var(--border);border-radius:8px;background:none;color:var(--muted);font-size:12px;font-weight:600;cursor:pointer}
+.wd-more:hover{color:var(--navy);background:#f8fafc}
 .wd-none{padding:18px 0;text-align:center;color:var(--muted-2);font-size:13px}
 @media(max-width:1000px){.wd-hero{grid-template-columns:1fr auto}.wd-splits{grid-column:1/-1}}
 @media(max-width:700px){.wd-cards{grid-template-columns:1fr}.wd-hero{grid-template-columns:minmax(0,1fr);padding:20px 16px;gap:18px}.wd-split-h{flex-wrap:wrap}.wd-mid{justify-self:center}.wd-big{font-size:38px}}
@@ -4650,13 +4652,16 @@ function envWaste() {
     <div class="wd-track"><div class="${a.c}" style="width:${sh(a.kg)}%"></div><div class="${b.c}" style="width:${sh(b.kg)}%"></div></div></div>`;
   // 類別 %：合併＝佔全部廢棄物；分開＝佔自己那一類（固體或液體）
   const sep = ENV.wdPct === 'grp', rp = (kg, g) => sep ? (g.kg ? kg / g.kg * 100 : 0) : sh(kg);
-  const card = (g, cls, ico) => { const max = Math.max(1, ...g.ks.map(k => byCat[k].kg));
+  // 每張卡預設只列前三名，按「更多」展開其餘
+  const more = ENV.wdMore || (ENV.wdMore = {});
+  const card = (g, cls, ico) => { const max = Math.max(1, ...g.ks.map(k => byCat[k].kg)), open = more[cls], ks = open ? g.ks : g.ks.slice(0, 3);
     return `<div class="wd-card ${cls}"><div class="wd-card-h"><div><div class="wd-card-t">${ico} ${g.t}</div><div class="wd-card-s">${g.ks.length} ${L('categories', '類別')} · ${g.n} ${L('deliveries', '筆交運')}</div></div>
         <div class="wd-card-v">${fmtN(g.kg, 0)}<small> kg</small><div class="wd-card-p">${fmtN(sh(g.kg), 1)}%</div></div></div>
-      ${g.ks.length ? g.ks.map(k => `<div class="wd-row"><div class="wd-row-n">${esc(biName(k))}${envWasteHaz(k) ? `<span class="wd-haz">${L('HAZ', '有害')}</span>` : ''}</div>
+      ${g.ks.length ? ks.map(k => `<div class="wd-row"><div class="wd-row-n">${esc(biName(k))}${envWasteHaz(k) ? `<span class="wd-haz">${L('HAZ', '有害')}</span>` : ''}</div>
         <div class="wd-row-v"><b>${fmtN(byCat[k].kg, 1)}</b> kg<span>${fmtN(rp(byCat[k].kg, g), 1)}%</span></div>
         <div class="wd-bar"><div style="width:${Math.max(1.5, byCat[k].kg / max * 100)}%"></div></div>
         <div class="wd-row-m">${byCat[k].n} ${L('deliveries', '筆')}${byCat[k].m3 ? ` · ${fmtN(byCat[k].m3, 2)} m³` : ''}</div></div>`).join('')
+        + (g.ks.length > 3 ? `<button class="wd-more" onclick="ENV.wdMore.${cls}=${!open};envWaste()">${open ? L('Show less ▲', '收合 ▲') : L(`More (${g.ks.length - 3}) ▼`, `更多（${g.ks.length - 3}）▼`)}</button>` : '')
         : `<div class="wd-none">${L('None in this period', '這段期間沒有')}</div>`}</div>`; };
   $('envBody').innerHTML = `<div class="wd">
       <div class="wd-hero">
