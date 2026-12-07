@@ -4638,6 +4638,8 @@ function envWasteModal(id) {
   // 陸域：日期換成月份（整月一筆）；海域：交運日期
   const ewSrc = () => { const land = /^land:/.test(bg.querySelector('#ewV').value); bg.querySelector('#ewDWrap').style.display = land ? 'none' : ''; bg.querySelector('#ewMoWrap').style.display = land ? '' : 'none'; };
   bg.querySelector('#ewV').addEventListener('change', ewSrc); ewSrc();
+  // 新增時選陸域地點：單位全部換成 kg
+  if (!id) bg.querySelector('#ewV').addEventListener('change', e => { if (/^land:/.test(e.target.value)) { bg.querySelectorAll('.ew-unit').forEach(s => { s.value = 'kg'; }); tot(); } });
   const ewUnit = i => i.closest('.fg').querySelector('.ew-unit').value;
   // 換算成 kg：m³ × 密度 (t/m³) × 1000
   const ewKg = i => { const n = envNum(i.value); return ewUnit(i) === 'm3' ? n * Number(i.dataset.density) * 1000 : n; };
