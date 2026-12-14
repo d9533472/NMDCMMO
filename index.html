@@ -717,6 +717,7 @@ function viewAsBox() {
 const PERM_LABELS = [
   ['dashboard', 'Dashboard', '儀表板'], ['shifts', 'Batches (view)', '施工批次（檢視）'], ['sightings', 'Sightings', '目擊紀錄'],
   ['summary', 'Summary sheet', '總表'], ['tracks', 'Vessel tracks', '船舶軌跡'],
+  ['plans', 'Cetacean plan (view)', '鯨豚計畫書（檢視）'], ['plans.edit', 'Cetacean plan: upload / edit versions', '鯨豚計畫書：上傳／修改核定版本'],
   ['shift.edit', 'Batch data entry (create, record, upload)', '批次填報（新增、觀測紀錄、上傳）'],
   ['shift.close', 'Close batches', '批次結案'],
   ['shift.manage', 'Reopen / delete / edit closed batches', '重新開啟／刪除／修改已結案批次'],
@@ -1244,6 +1245,7 @@ const PAGES = [
   { id: 'sightings', ico: '🐬', en: 'Sightings', zh: '目擊紀錄' },
   { id: 'summary', ico: '📑', en: 'Summary sheet', zh: '總表' },
   { id: 'tracks', ico: '🗺', en: 'Vessel tracks', zh: '船舶軌跡' },
+  { id: 'plans', ico: '📘', en: 'Cetacean plan', zh: '鯨豚計畫書' },
   { id: 'dpr', ico: '📝', en: 'Daily report (DPR)', zh: '每日報告 DPR' },
   { id: 'env', ico: '🌱', en: 'Environment', zh: '環保統計' },
   { id: 'admin', ico: '⚙️', en: 'Back office', zh: '後台管理' }
@@ -1303,7 +1305,7 @@ function render() {
   const role = viewRole() ? esc(viewRole().name) : S.user.role === 'admin' ? 'Admin' : esc(roleName(S.user.role));
   $('userChip').innerHTML = `👤 <span class="nm">${esc(S.user.name || S.user.username)}</span><span class="role">${role}</span>`;
   if (!/…|離線|Offline|同步|Sync/.test($('liveTxt').textContent)) $('liveTxt').textContent = L('Live', '即時');
-  const P = { tracks: renderTracks, dashboard: renderDashboard, shifts: renderShifts, shift: renderShift, sightings: renderSightings, summary: renderSummary, admin: renderAdmin, env: renderEnv, dpr: renderDpr };
+  const P = { tracks: renderTracks, dashboard: renderDashboard, shifts: renderShifts, shift: renderShift, sightings: renderSightings, summary: renderSummary, plans: renderPlans, admin: renderAdmin, env: renderEnv, dpr: renderDpr };
   if (PAGE === 'shift' && !shiftOf(CUR.shift)) PAGE = 'shifts';
   if (!canPage(PAGE)) PAGE = (PAGES.find(p => canPage(p.id)) || {}).id || '';
   if (!PAGE) { setTitle(''); $('content').innerHTML = `<div class="section"><div class="empty">${L('Your account has no pages enabled. Ask an administrator to set up your role.', '這個帳號沒有開放任何頁面，請管理員到後台設定角色權限。')}</div></div>`; return; }
@@ -3091,12 +3093,7 @@ async function uploadFiles(svId, itemId, input, slot) {
       const isImg = /^image\/(jpeg|png|webp|heic|heif)/.test(mime) || (/^image\//.test(mime) && item.kind === 'photo');
       // 大檔（如掃描 PDF）分段上傳，不限大小；圖片會先縮圖所以照舊一次上傳
       if (!isImg && f.size > CHUNK_UPLOAD) {
-        let up = null;
-        for (let off = 0; off < f.size; off += CHUNK_UPLOAD) {
-          showLoading(msg + ` (${Math.floor(off * 100 / f.size)}%)`);
-          const d = await readAsDataURL(f.slice(off, off + CHUNK_UPLOAD));
-          up = await api('file.chunk', { sv_id: svId, item_id: itemId, slot, name, mime, total: f.size, offset: off, upload_id: up && up.upload_id, data: d.slice(d.indexOf(',') + 1) });
-        }
+        await uploadChunked('file.chunk', f, { sv_id: svId, item_id: itemId, slot }, msg);
         ok++;
         continue;
       }
@@ -3138,17 +3135,100 @@ async function viewFile(id) {
     } catch (e) { toast(e.message, 'error'); }
     return;
   }
-  if (Number(f.size) > 25 * 1024 * 1024) { window.open(drive, '_blank'); return; } // 大檔直接開 Drive
-  showLoading(L('Opening…', '開啟中…'));
+  openBlob(await downloadChunked('file.get', id, f.name));
+}
+/** 分段上傳（每段 CHUNK_UPLOAD）：第一段開 Drive 上傳工作，之後帶 upload_id；回傳最後一段的結果（新紀錄） */
+async function uploadChunked(action, f, extra, msg) {
+  let up = null;
+  for (let off = 0; off < f.size; off += CHUNK_UPLOAD) {
+    showLoading(msg + ` (${Math.floor(off * 100 / f.size)}%)`);
+    const d = await readAsDataURL(f.slice(off, off + CHUNK_UPLOAD));
+    up = await api(action, Object.assign({ name: f.name, mime: f.type || 'application/octet-stream', total: f.size, offset: off, upload_id: up && up.upload_id, data: d.slice(d.indexOf(',') + 1) }, extra));
+  }
+  return up;
+}
+/** 分段下載（後端每次回 8 MB）組成 Blob；失敗回 null（已 toast） */
+async function downloadChunked(action, id, name) {
+  const msg = L('Opening…', '開啟中…') + ' ' + (name || '');
+  showLoading(msg);
   try {
-    const r = await api('file.get', { id });
-    const bin = atob(r.data), arr = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-    const url = URL.createObjectURL(new Blob([arr], { type: r.mime }));
-    const w = window.open(url, '_blank');
-    if (!w) { const a = document.createElement('a'); a.href = url; a.download = r.name; a.click(); }
-  } catch (e) { toast(e.message, 'error'); }
+    const parts = [];
+    let off = 0, total = 1, mime = '';
+    while (off < total) {
+      const r = await api(action, { id, offset: off });
+      const bin = atob(r.data), arr = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      parts.push(arr); total = r.total; mime = r.mime; name = r.name; off += arr.length;
+      if (!arr.length) break;
+      if (total > off) showLoading(msg + ` (${Math.floor(off * 100 / total)}%)`);
+    }
+    return { blob: new Blob(parts, { type: mime }), name };
+  } catch (e) { toast(e.message, 'error'); return null; }
   finally { hideLoading(); }
+}
+/** 開新分頁顯示（PDF、圖片）；被擋或 download＝true 就直接下載 */
+function openBlob(r, download) {
+  if (!r) return;
+  const url = URL.createObjectURL(r.blob);
+  const w = download ? null : window.open(url, '_blank');
+  if (!w) { const a = document.createElement('a'); a.href = url; a.download = r.name; a.click(); }
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+// ==================== 鯨豚計畫書（每次核定一版，最新核定日期＝現行版本） ====================
+function plansSorted() { return (S.plans || []).slice().sort((a, b) => (b.approved_date + b.created_at).localeCompare(a.approved_date + a.created_at)); }
+function renderPlans() {
+  setTitle(L('Cetacean plan', '鯨豚計畫書'));
+  const list = plansSorted(), cur = list[0], ed = can('plans.edit');
+  const btns = p => `<button class="btn btn-sm" onclick="planOpen('${p.id}')">📄 ${L('Open', '開啟')}</button>
+    <button class="btn btn-sm" onclick="planOpen('${p.id}',true)">⬇ ${L('Download', '下載')}</button>
+    ${ed ? `<button class="btn btn-sm" onclick="planModal('${p.id}')">✎</button><button class="btn btn-sm btn-danger" onclick="planDel('${p.id}')">🗑</button>` : ''}`;
+  $('content').innerHTML = `${cur ? `<div class="section"><div class="section-header"><h3>📘 ${L('Current version', '現行版本')}</h3><div class="toolbar">${btns(cur)}</div></div>
+      <div class="section-body"><div style="font-size:18px;font-weight:700;color:var(--navy)">${esc(cur.version)}</div>
+      <div class="small muted" style="margin-top:4px">${L('Approved', '核定日期')} ${esc(cur.approved_date)}${cur.approval_no ? ' · ' + L('Ref.', '核定文號') + ' ' + esc(cur.approval_no) : ''} · ${esc(cur.file_name)} (${fmtSize(cur.size)})</div>
+      ${cur.remark ? `<div style="margin-top:8px;white-space:pre-wrap">${esc(cur.remark)}</div>` : ''}</div></div>` : ''}
+    <div class="section"><div class="section-header"><h3>${L('All approved versions', '歷次核定版本')} <span class="muted">(${list.length})</span></h3>
+      ${ed ? `<div class="toolbar"><button class="btn btn-sm btn-primary" onclick="planModal()">＋ ${L('Add approved version', '新增核定版本')}</button></div>` : ''}</div>
+      ${list.length ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>${L('Version', '版次')}</th><th>${L('Approval date', '核定日期')}</th><th>${L('Approval ref.', '核定文號')}</th>
+        <th>${L('Notes', '說明')}</th><th>${L('File', '檔案')}</th><th>${L('Uploaded', '上傳')}</th><th></th></tr></thead><tbody>
+        ${list.map((p, i) => `<tr><td style="white-space:nowrap"><b>${esc(p.version)}</b>${i === 0 ? ` <span class="tag green">${L('Current', '現行')}</span>` : ''}</td>
+          <td style="white-space:nowrap">${esc(p.approved_date)}</td><td>${esc(p.approval_no) || '—'}</td><td style="white-space:pre-wrap;min-width:160px">${esc(p.remark) || '—'}</td>
+          <td><a onclick="planOpen('${p.id}')" style="cursor:pointer">${esc(p.file_name)}</a> <span class="muted small">${fmtSize(p.size)}</span></td>
+          <td class="small muted" style="white-space:nowrap">${esc(p.created_by)}<br>${fmtT(p.created_at, true)}</td>
+          <td style="white-space:nowrap"><div class="toolbar">${btns(p)}</div></td></tr>`).join('')}</tbody></table></div>`
+        : `<div class="empty">${ed ? L('No versions yet — press “Add approved version” to upload the first one.', '尚未上傳，按「新增核定版本」上傳第一版。') : L('No versions uploaded yet', '尚未上傳計畫書')}</div>`}</div>`;
+}
+function planModal(id) {
+  const p = (S.plans || []).find(x => x.id === id) || { version: '', approved_date: today(), approval_no: '', remark: '' };
+  openModal(id ? L('Edit version', '編輯版本') : L('Add approved version', '新增核定版本'), `<div class="form-grid">
+    <div class="fg"><label>${L('Version', '版次')} *</label><input id="plV" value="${esc(p.version)}" placeholder="${L('e.g. Rev. 3', '例：第 3 版')}"></div>
+    <div class="fg"><label>${L('Approval date', '核定日期')} *</label><input id="plD" type="date" value="${esc(p.approved_date)}"></div>
+    <div class="fg full"><label>${L('Approval ref. no.', '核定文號')}</label><input id="plN" value="${esc(p.approval_no)}"></div>
+    <div class="fg full"><label>${L('Notes (what changed)', '說明（修訂重點）')}</label><textarea id="plR" rows="3">${esc(p.remark)}</textarea></div>
+    ${id ? '' : `<div class="fg full"><label>${L('File (PDF, any size)', '檔案（PDF，不限大小）')} *</label><input id="plF" type="file" accept=".pdf,application/pdf,.doc,.docx"></div>`}</div>`,
+    { perm: 'plans.edit', onSave: async (bg, btn) => {
+      const meta = { version: val(bg, 'plV'), approved_date: val(bg, 'plD'), approval_no: val(bg, 'plN'), remark: val(bg, 'plR') };
+      if (!meta.version) { toast(L('Enter the version', '請填版次'), 'error'); return false; }
+      if (!meta.approved_date) { toast(L('Enter the approval date', '請填核定日期'), 'error'); return false; }
+      if (id) return mut('plan.save', Object.assign({ id }, meta), L('Saved', '已儲存'), btn);
+      const f = bg.querySelector('#plF').files[0];
+      if (!f) { toast(L('Choose the file', '請選擇檔案'), 'error'); return false; }
+      try { await uploadChunked('plan.chunk', f, { plan: meta }, L('Uploading: ', '上傳中：') + f.name); }
+      catch (e) { hideLoading(); toast(e.message, 'error'); return false; }
+      hideLoading();
+      try { S = await api('data.load'); LAST_REV = S.rev; } catch (e) {}
+      toast(L('Uploaded', '已上傳'));
+      render();
+    } });
+}
+async function planDel(id) {
+  const p = S.plans.find(x => x.id === id);
+  if (!(await confirmBox(L(`Delete version “${esc(p.version)}”? The file will be moved to the Drive trash.`, `確定刪除「${esc(p.version)}」？檔案會移到 Drive 垃圾桶。`), L('Delete', '刪除'), true))) return;
+  mut('plan.delete', { id }, L('Deleted', '已刪除')).catch(() => {});
+}
+async function planOpen(id, download) {
+  const p = S.plans.find(x => x.id === id);
+  openBlob(await downloadChunked('plan.file', id, p.file_name), download);
 }
 
 // ==================== Sightings page ====================

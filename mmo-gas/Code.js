@@ -10,7 +10,7 @@
 // 角色：admin（全部，固定）＋後台自訂角色（Roles 表，勾選 PERMS 裡的功能）；預設 mmo（填報批次）、viewer（唯讀共用帳號）
 // ============================================================
 
-const VERSION = '1.10.28';
+const VERSION = '1.11.0';
 // 自動編號的批次從 10 號開始（1–9 號是年初作業，之後手動補登）
 const FIRST_AUTO_SHIFT_NO = 10;
 const ROOT_FOLDER_ID = '1uVkbv4tndRVERhrHmHUzaTvPlHaFV4em';
@@ -46,7 +46,9 @@ const SCHEMAS = {
     'created_by','created_at','updated_by','updated_at','drive_url'],
   Roles: ['id','name','perms','sort','updated_at'],
   // 船舶每日報告 DPR：一船一天一筆，表單內容整包存在 data（JSON）
-  DPR: ['id','vessel_id','vessel_name','date','dpr_no','status','data','created_by','created_at','updated_by','updated_at']
+  DPR: ['id','vessel_id','vessel_name','date','dpr_no','status','data','created_by','created_at','updated_by','updated_at'],
+  // 鯨豚計畫書：每次核定的版本一筆，檔案在 ROOT/鯨豚計畫書/
+  Plans: ['id','version','approved_date','approval_no','remark','drive_id','file_name','file_mime','size','created_by','created_at','updated_by','updated_at']
 };
 
 const DEFAULT_SETTINGS = {
@@ -109,16 +111,17 @@ const ITEM_SEED = [
 ];
 
 // 可勾選的功能（前端 PERM_LABELS 要同步）；admin 角色固定擁有全部，帳號／角色／清空資料只有 admin
-const PERMS = ['dashboard', 'shifts', 'sightings', 'summary', 'tracks', 'shift.edit', 'shift.close', 'shift.manage', 'dpr', 'dpr.edit', 'dpr.manage', 'env', 'env.edit', 'master', 'settings', 'audit'];
+const PERMS = ['dashboard', 'shifts', 'sightings', 'summary', 'tracks', 'plans', 'plans.edit', 'shift.edit', 'shift.close', 'shift.manage', 'dpr', 'dpr.edit', 'dpr.manage', 'env', 'env.edit', 'master', 'settings', 'audit'];
 const ROLE_SEED = [
-  { id: 'mmo', name: 'MMO 填報人員', perms: ['dashboard', 'shifts', 'sightings', 'summary', 'tracks', 'shift.edit', 'dpr', 'dpr.edit'] },
-  { id: 'viewer', name: '訪客（唯讀）', perms: ['dashboard', 'shifts', 'sightings', 'summary', 'tracks', 'dpr'] },
+  { id: 'mmo', name: 'MMO 填報人員', perms: ['dashboard', 'shifts', 'sightings', 'summary', 'tracks', 'plans', 'shift.edit', 'dpr', 'dpr.edit'] },
+  { id: 'viewer', name: '訪客（唯讀）', perms: ['dashboard', 'shifts', 'sightings', 'summary', 'tracks', 'plans', 'dpr'] },
   { id: 'crew', name: '船員（只填每日報告）', perms: ['dashboard', 'dpr', 'dpr.edit'] }
 ];
 // 動作 → 需要的功能；沒列的動作登入就能用（讀取、登出、改密碼）
 const ACTION_PERM = {
   'shift.save': 'shift.edit', 'shift.close': 'shift.close', 'sv.save': 'shift.edit', 'pause.save': 'shift.edit', 'pause.delete': 'shift.edit',
   'sighting.save': 'shift.edit', 'sighting.delete': 'shift.edit', 'file.upload': 'shift.edit', 'file.chunk': 'shift.edit', 'file.delete': 'shift.edit',
+  'plan.chunk': 'plans.edit', 'plan.save': 'plans.edit', 'plan.delete': 'plans.edit', 'plan.file': 'plans',
   'pos.fetch': 'shift.edit', 'pos.refresh': 'shift.edit', 'track.start': 'shift.edit', 'track.stop': 'shift.edit', 'track.delete': 'shift.manage',
   'shift.reopen': 'shift.manage', 'shift.delete': 'shift.manage',
   'vessel.save': 'master', 'vessel.delete': 'master', 'vessel.refs': 'master', 'observer.save': 'master', 'observer.delete': 'master', 'item.save': 'master', 'item.delete': 'master',
@@ -161,9 +164,9 @@ function visitHit_(p) {
 function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 
 const PUBLIC = { 'ping': 1, 'visit.hit': 1, 'auth.status': 1, 'auth.setup': 1, 'auth.login': 1, 'auth.guest': 1, 'data.rev': 1, 'ext.positions': 1 };
-const NO_REV = { 'ext.positions': 1, 'link.key': 1, 'env.file': 1, 'dpr.get': 1, 'vessel.refs': 1, 'ping': 1, 'visit.hit': 1, 'auth.status': 1, 'auth.login': 1, 'auth.guest': 1, 'auth.logout': 1, 'auth.changePassword': 1, 'data.load': 1, 'data.rev': 1,
+const NO_REV = { 'plan.file': 1, 'ext.positions': 1, 'link.key': 1, 'env.file': 1, 'dpr.get': 1, 'vessel.refs': 1, 'ping': 1, 'visit.hit': 1, 'auth.status': 1, 'auth.login': 1, 'auth.guest': 1, 'auth.logout': 1, 'auth.changePassword': 1, 'data.load': 1, 'data.rev': 1,
   'audit.list': 1, 'file.get': 1, 'shift.files': 1, 'pos.fetch': 1, 'pos.test': 1, 'pos.list': 1, 'reset.request': 1 };
-const AUDIT_SKIP = { 'ext.positions': 1, 'env.file': 1, 'dpr.get': 1, 'vessel.refs': 1, 'ping': 1, 'visit.hit': 1, 'auth.status': 1, 'data.load': 1, 'data.rev': 1, 'audit.list': 1, 'file.get': 1, 'shift.files': 1, 'pos.list': 1 };
+const AUDIT_SKIP = { 'plan.file': 1, 'ext.positions': 1, 'env.file': 1, 'dpr.get': 1, 'vessel.refs': 1, 'ping': 1, 'visit.hit': 1, 'auth.status': 1, 'data.load': 1, 'data.rev': 1, 'audit.list': 1, 'file.get': 1, 'shift.files': 1, 'pos.list': 1 };
 // 這些寫入會改到批次資料 → 重建試算表「總表」
 const SUMMARY_ACTIONS = /^((shift|sv|pause|sighting|file)\.(save|delete|close|reopen|upload)|reset\.confirm)$/;
 
@@ -251,7 +254,11 @@ const ROUTES = {
   'file.upload': (u, p) => uploadFile_(u, p),
   'file.chunk': (u, p) => uploadChunk_(u, p),
   'file.delete': (u, p) => deleteFile_(u, p.id),
-  'file.get': (u, p) => getFile_(p.id),
+  'file.get': (u, p) => getFile_(p.id, p.offset),
+  'plan.chunk': (u, p) => uploadChunk_(u, p, true),
+  'plan.save': (u, p) => planSave_(u, p),
+  'plan.delete': (u, p) => planDelete_(p.id),
+  'plan.file': (u, p) => { const r = Repo.get('Plans', p.id); if (!r) fail_('File not found', 'NOT_FOUND'); return driveRange_(r.drive_id, r.file_name, p.offset); },
   'pos.fetch': (u, p) => fetchPosition_(p),
   'pos.test': (u) => testPositionApi_(),
   'pos.refresh': (u, p) => refreshPositions_(p.vessel_id ? [p.vessel_id] : null, true),
@@ -455,6 +462,15 @@ function ensureSchema_() {
       if (cur && String(cur.value).indexOf(OLD) >= 0) Repo.update('Settings', 'pause_reasons', { value: String(cur.value).split(OLD).join(NEW) });
       Repo.all('Pauses').forEach(p => { if (p.reason === OLD) Repo.update('Pauses', p.id, { reason: NEW }); });
       props.setProperty('v1106_pause_reason', '1');
+      bumpRev_();
+    }
+    // v1.11.0：新增鯨豚計畫書頁；看得到施工批次的角色都能看（上傳新版本只有 admin，之後可在後台開給其他角色）
+    if (!props.getProperty('v1110_plans')) {
+      Repo.all('Roles').forEach(r => {
+        const ps = String(r.perms).split(',').map(x => x.trim()).filter(Boolean);
+        if (ps.indexOf('shifts') >= 0 && ps.indexOf('plans') < 0) Repo.update('Roles', r.id, { perms: ps.concat(['plans']).join(','), updated_at: nowIso_() });
+      });
+      props.setProperty('v1110_plans', '1');
       bumpRev_();
     }
     // v1.10.5：結案改成獨立權限「批次結案」，只有 admin 和名稱含「環保人員」的角色有（之後可在後台調整）
@@ -907,7 +923,7 @@ function buildState_(rev) {
   const out = {
     version: VERSION, settings: pub, rev: rev,
     vessels: Repo.all('Vessels'), observers: Repo.all('Observers'), items: items,
-    shifts: shifts, svs: svs, pauses: pauses, sightings: sightings, files: files,
+    shifts: shifts, svs: svs, pauses: pauses, sightings: sightings, files: files, plans: Repo.all('Plans'),
     sheetUrl: 'https://docs.google.com/spreadsheets/d/' + PropertiesService.getScriptProperties().getProperty('ss_id'),
     rootUrl: 'https://drive.google.com/drive/folders/' + ROOT_FOLDER_ID
   };
@@ -1347,16 +1363,20 @@ function uploadFile_(u, p) {
   return saveFileRec_(u, t, f.getId(), file.name, file.mime, bytes.length, p.thumb);
 }
 /** 大檔分段上傳（不限大小）：第一段開 Drive resumable session，之後每段 PUT 上去，最後一段完成時寫 Files */
-function uploadChunk_(u, p) {
+function uploadChunk_(u, p, plan) {
   const cache = CacheService.getScriptCache(), offset = Number(p.offset) || 0, total = Number(p.total) || 0;
   const bytes = Utilities.base64Decode(String(p.data || ''));
   if (!bytes.length || total <= 0) fail_('No file');
   let up;
   if (offset === 0) {
-    const sv = Repo.get('ShiftVessels', p.sv_id);
-    if (!sv) fail_('Vessel record not found', 'NOT_FOUND');
-    const shift = shiftEditable_(u, sv.shift_id);
-    const t = uploadTarget_(u, p, shift, sv);
+    let t, meta;
+    if (plan) { meta = planMeta_(p.plan); t = planTarget_(meta, p.name); }
+    else {
+      const sv = Repo.get('ShiftVessels', p.sv_id);
+      if (!sv) fail_('Vessel record not found', 'NOT_FOUND');
+      t = uploadTarget_(u, p, shiftEditable_(u, sv.shift_id), sv);
+      meta = { sv_id: sv.id, item_id: t.item.id, item_name: t.item.name_zh, kind: t.item.kind, shift_id: t.shift.id, slot: t.slot };
+    }
     const mime = str_(p.mime) || 'application/octet-stream';
     const res = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true', {
       method: 'post', contentType: 'application/json; charset=UTF-8', muteHttpExceptions: true,
@@ -1364,8 +1384,7 @@ function uploadChunk_(u, p) {
       payload: JSON.stringify({ name: t.name, mimeType: mime, parents: [t.folder.getId()] }) });
     const loc = res.getHeaders().Location || res.getHeaders().location;
     if (res.getResponseCode() !== 200 || !loc) fail_('Could not start the upload (HTTP ' + res.getResponseCode() + ')');
-    up = { id: genId_(), url: loc, user: u.username, sv_id: sv.id, item_id: t.item.id, item_name: t.item.name_zh, kind: t.item.kind, shift_id: shift.id,
-      slot: t.slot, name: str_(p.name), mime: mime, total: total };
+    up = { id: genId_(), url: loc, user: u.username, plan: !!plan, meta: meta, name: str_(p.name), mime: mime, total: total };
   } else {
     up = JSON.parse(cache.get('up_' + str_(p.upload_id)) || 'null');
     if (!up || up.user !== u.username) fail_('Upload expired — please upload the file again');
@@ -1376,8 +1395,9 @@ function uploadChunk_(u, p) {
   if (code === 308) { cache.put('up_' + up.id, JSON.stringify(up), 21600); return { upload_id: up.id, done: false }; }
   if (code !== 200 && code !== 201) fail_('Upload failed (HTTP ' + code + ') — please try again');
   cache.remove('up_' + up.id);
-  const driveId = JSON.parse(res.getContentText()).id;
-  return saveFileRec_(u, { shift: { id: up.shift_id }, sv: { id: up.sv_id }, item: { id: up.item_id, name_zh: up.item_name, kind: up.kind }, slot: up.slot },
+  const driveId = JSON.parse(res.getContentText()).id, m = up.meta;
+  if (up.plan) return planInsert_(u, m, driveId, up.name, up.mime, total);
+  return saveFileRec_(u, { shift: { id: m.shift_id }, sv: { id: m.sv_id }, item: { id: m.item_id, name_zh: m.item_name, kind: m.kind }, slot: m.slot },
     driveId, up.name, up.mime, total, p.thumb);
 }
 /** 上傳目的地：資料夾（紙本紀錄／照片時段）＋ Drive 檔名 */
@@ -1433,12 +1453,65 @@ function deleteFile_(u, id) {
     return { id: id, name: r.name };
   });
 }
-function getFile_(id) {
+function getFile_(id, offset) {
   const r = Repo.get('Files', id);
   if (!r) fail_('File not found', 'NOT_FOUND');
+  if (offset !== undefined) return driveRange_(r.drive_id, r.name, offset);
   const blob = DriveApp.getFileById(r.drive_id).getBlob();
   if (blob.getBytes().length > 25 * 1024 * 1024) fail_('File too large to preview — open it in Drive');
   return { name: r.name, mime: blob.getContentType(), data: Utilities.base64Encode(blob.getBytes()) };
+}
+
+/** 分段下載（大檔每次 8 MB，前端組回來）：用 Drive API 的 Range，不用把整個檔案讀進記憶體 */
+const DL_CHUNK = 8 * 1024 * 1024;
+function driveRange_(driveId, name, offset) {
+  offset = Number(offset) || 0;
+  const f = DriveApp.getFileById(driveId), total = f.getSize(), end = Math.min(total, offset + DL_CHUNK) - 1;
+  const res = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + driveId + '?alt=media&supportsAllDrives=true', { muteHttpExceptions: true,
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), Range: 'bytes=' + offset + '-' + end } });
+  if (res.getResponseCode() !== 206 && res.getResponseCode() !== 200) fail_('Could not read the file (HTTP ' + res.getResponseCode() + ')');
+  return { name: name, mime: f.getMimeType(), total: total, offset: offset, data: Utilities.base64Encode(res.getContent()) };
+}
+
+// ============ 鯨豚計畫書（每次核定一版） ============
+function planMeta_(p) {
+  p = p || {};
+  const m = { version: str_(p.version), approved_date: str_(p.approved_date), approval_no: str_(p.approval_no), remark: str_(p.remark) };
+  if (!m.version) fail_('Version is required');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(m.approved_date)) fail_('Approval date is required');
+  return m;
+}
+function planFolder_() { return withLock_(() => childFolder_(DriveApp.getFolderById(ROOT_FOLDER_ID), '鯨豚計畫書')); }
+function planFileName_(m, origName) {
+  const ext = (safeName_(origName || '').match(/\.[A-Za-z0-9]{1,8}$/) || [''])[0];
+  return safeName_(m.approved_date + '_鯨豚計畫書_' + m.version) + ext;
+}
+function planTarget_(m, origName) { return { folder: planFolder_(), name: planFileName_(m, origName) }; }
+function planInsert_(u, m, driveId, origName, mime, size) {
+  const rec = Object.assign({ id: genId_() }, m, { drive_id: driveId, file_name: safeName_(origName || 'file'), file_mime: str_(mime), size: String(size),
+    created_by: u.username, created_at: nowIso_(), updated_by: u.username, updated_at: nowIso_() });
+  withLock_(() => Repo.insert('Plans', rec));
+  return rec;
+}
+function planSave_(u, p) {
+  const m = planMeta_(p);
+  return withLock_(() => {
+    const r = Repo.get('Plans', p.id);
+    if (!r) fail_('Record not found', 'NOT_FOUND');
+    if (r.version !== m.version || r.approved_date !== m.approved_date) {
+      try { DriveApp.getFileById(r.drive_id).setName(planFileName_(m, r.file_name)); } catch (e) {}
+    }
+    return Repo.update('Plans', r.id, Object.assign(m, { updated_by: u.username, updated_at: nowIso_() }));
+  });
+}
+function planDelete_(id) {
+  return withLock_(() => {
+    const r = Repo.get('Plans', id);
+    if (!r) fail_('Record not found', 'NOT_FOUND');
+    try { DriveApp.getFileById(r.drive_id).setTrashed(true); } catch (e) {}
+    Repo.remove('Plans', id);
+    return { id: id };
+  });
 }
 
 // ============ 船位（Datalastic；網址沒有 {key} 時金鑰改走 x-api-key 標頭，官方建議做法） ============
