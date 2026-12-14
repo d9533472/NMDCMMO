@@ -658,6 +658,7 @@ const API_URL = 'https://script.google.com/macros/s/AKfycby_ZrSFXKGi9xWZAGWXgEmA
 const TOKEN_KEY = 'mmo_token';
 const CACHE_KEY = 'mmo_state';   // 上次載入的資料（只為了開頁秒開；登出即清除）
 const MAX_UPLOAD = 20 * 1024 * 1024;
+const CHUNK_UPLOAD = 8 * 1024 * 1024; // 分段上傳每段大小（Drive 規定 256 KB 的倍數）
 const POLL_MS = 30000;
 
 let LANG = 'zh';
@@ -981,7 +982,7 @@ const ERR_ZH = {
   'Date is required': '請填日期', 'Select at least one MMO vessel': '請至少選一艘 MMO 船', 'Username already exists': '帳號已存在',
   'This batch is closed — ask an Admin to reopen it': '此批次已結案，請管理員重新開啟後再修改',
   'Vessel position API is not configured yet': '尚未設定船位 API（後台 › 規則與清單）', 'This vessel has no MMSI': '這艘船沒有 MMSI',
-  'File is larger than 20 MB': '檔案超過 20 MB', 'This vessel is used in batches — set it inactive instead': '這艘船已用於批次，請改為停用',
+  'File is larger than 20 MB': '檔案超過 20 MB', 'Upload expired — please upload the file again': '上傳逾時，請重新上傳檔案','This vessel is used in batches — set it inactive instead': '這艘船已用於批次，請改為停用',
   'Files were uploaded under this item — set it inactive instead': '此項目已有上傳檔案，請改為停用',
   'You cannot delete your own account': '不能刪除自己的帳號', 'Enter the API key first': '請先輸入並儲存 API 金鑰',
   'Position API rejected the key (HTTP 401) — check the API key in Back office': '船位 API 拒絕此金鑰（401），請檢查後台的 API 金鑰',
@@ -3071,10 +3072,24 @@ async function uploadFiles(svId, itemId, input, slot) {
   let ok = 0;
   for (let n = 0; n < files.length; n++) {
     const f = files[n];
-    showLoading(L(`Uploading ${n + 1}/${files.length}: `, `上傳中 ${n + 1}/${files.length}：`) + f.name);
+    const msg = L(`Uploading ${n + 1}/${files.length}: `, `上傳中 ${n + 1}/${files.length}：`) + f.name;
+    showLoading(msg);
     try {
-      let dataUrl = await readAsDataURL(f), name = f.name, mime = f.type || 'application/octet-stream', thumb = '';
-      if (/^image\/(jpeg|png|webp|heic|heif)/.test(mime) || (/^image\//.test(mime) && item.kind === 'photo')) {
+      let name = f.name, mime = f.type || 'application/octet-stream', thumb = '';
+      const isImg = /^image\/(jpeg|png|webp|heic|heif)/.test(mime) || (/^image\//.test(mime) && item.kind === 'photo');
+      // 大檔（如掃描 PDF）分段上傳，不限大小；圖片會先縮圖所以照舊一次上傳
+      if (!isImg && f.size > CHUNK_UPLOAD) {
+        let up = null;
+        for (let off = 0; off < f.size; off += CHUNK_UPLOAD) {
+          showLoading(msg + ` (${Math.floor(off * 100 / f.size)}%)`);
+          const d = await readAsDataURL(f.slice(off, off + CHUNK_UPLOAD));
+          up = await api('file.chunk', { sv_id: svId, item_id: itemId, slot, name, mime, total: f.size, offset: off, upload_id: up && up.upload_id, data: d.slice(d.indexOf(',') + 1) });
+        }
+        ok++;
+        continue;
+      }
+      let dataUrl = await readAsDataURL(f);
+      if (isImg) {
         try {
           const img = await loadImg(dataUrl);
           if (item.kind === 'photo' || f.size > 3 * 1024 * 1024) { dataUrl = scaleTo(img, 2400, 0.85); mime = 'image/jpeg'; name = name.replace(/\.\w+$/, '') + '.jpg'; }
@@ -3111,6 +3126,7 @@ async function viewFile(id) {
     } catch (e) { toast(e.message, 'error'); }
     return;
   }
+  if (Number(f.size) > 25 * 1024 * 1024) { window.open(drive, '_blank'); return; } // 大檔直接開 Drive
   showLoading(L('Opening…', '開啟中…'));
   try {
     const r = await api('file.get', { id });

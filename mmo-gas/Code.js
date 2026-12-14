@@ -10,7 +10,7 @@
 // 角色：admin（全部，固定）＋後台自訂角色（Roles 表，勾選 PERMS 裡的功能）；預設 mmo（填報批次）、viewer（唯讀共用帳號）
 // ============================================================
 
-const VERSION = '1.10.27';
+const VERSION = '1.10.28';
 // 自動編號的批次從 10 號開始（1–9 號是年初作業，之後手動補登）
 const FIRST_AUTO_SHIFT_NO = 10;
 const ROOT_FOLDER_ID = '1uVkbv4tndRVERhrHmHUzaTvPlHaFV4em';
@@ -118,7 +118,7 @@ const ROLE_SEED = [
 // 動作 → 需要的功能；沒列的動作登入就能用（讀取、登出、改密碼）
 const ACTION_PERM = {
   'shift.save': 'shift.edit', 'shift.close': 'shift.close', 'sv.save': 'shift.edit', 'pause.save': 'shift.edit', 'pause.delete': 'shift.edit',
-  'sighting.save': 'shift.edit', 'sighting.delete': 'shift.edit', 'file.upload': 'shift.edit', 'file.delete': 'shift.edit',
+  'sighting.save': 'shift.edit', 'sighting.delete': 'shift.edit', 'file.upload': 'shift.edit', 'file.chunk': 'shift.edit', 'file.delete': 'shift.edit',
   'pos.fetch': 'shift.edit', 'pos.refresh': 'shift.edit', 'track.start': 'shift.edit', 'track.stop': 'shift.edit', 'track.delete': 'shift.manage',
   'shift.reopen': 'shift.manage', 'shift.delete': 'shift.manage',
   'vessel.save': 'master', 'vessel.delete': 'master', 'vessel.refs': 'master', 'observer.save': 'master', 'observer.delete': 'master', 'item.save': 'master', 'item.delete': 'master',
@@ -249,6 +249,7 @@ const ROUTES = {
   'sighting.save': (u, p) => saveSighting_(u, p),
   'sighting.delete': (u, p) => deleteChild_(u, 'Sightings', p.id),
   'file.upload': (u, p) => uploadFile_(u, p),
+  'file.chunk': (u, p) => uploadChunk_(u, p),
   'file.delete': (u, p) => deleteFile_(u, p.id),
   'file.get': (u, p) => getFile_(p.id),
   'pos.fetch': (u, p) => fetchPosition_(p),
@@ -1341,6 +1342,46 @@ function uploadFile_(u, p) {
   if (!sv) fail_('Vessel record not found', 'NOT_FOUND');
   const shift = shiftEditable_(u, sv.shift_id);
   if (p.track) return saveTrackImage_(u, shift, sv, bytes, file, p.trk_excl);
+  const t = uploadTarget_(u, p, shift, sv);
+  const f = t.folder.createFile(Utilities.newBlob(bytes, str_(file.mime) || 'application/octet-stream', t.name));
+  return saveFileRec_(u, t, f.getId(), file.name, file.mime, bytes.length, p.thumb);
+}
+/** 大檔分段上傳（不限大小）：第一段開 Drive resumable session，之後每段 PUT 上去，最後一段完成時寫 Files */
+function uploadChunk_(u, p) {
+  const cache = CacheService.getScriptCache(), offset = Number(p.offset) || 0, total = Number(p.total) || 0;
+  const bytes = Utilities.base64Decode(String(p.data || ''));
+  if (!bytes.length || total <= 0) fail_('No file');
+  let up;
+  if (offset === 0) {
+    const sv = Repo.get('ShiftVessels', p.sv_id);
+    if (!sv) fail_('Vessel record not found', 'NOT_FOUND');
+    const shift = shiftEditable_(u, sv.shift_id);
+    const t = uploadTarget_(u, p, shift, sv);
+    const mime = str_(p.mime) || 'application/octet-stream';
+    const res = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true', {
+      method: 'post', contentType: 'application/json; charset=UTF-8', muteHttpExceptions: true,
+      headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), 'X-Upload-Content-Type': mime, 'X-Upload-Content-Length': String(total) },
+      payload: JSON.stringify({ name: t.name, mimeType: mime, parents: [t.folder.getId()] }) });
+    const loc = res.getHeaders().Location || res.getHeaders().location;
+    if (res.getResponseCode() !== 200 || !loc) fail_('Could not start the upload (HTTP ' + res.getResponseCode() + ')');
+    up = { id: genId_(), url: loc, user: u.username, sv_id: sv.id, item_id: t.item.id, item_name: t.item.name_zh, kind: t.item.kind, shift_id: shift.id,
+      slot: t.slot, name: str_(p.name), mime: mime, total: total };
+  } else {
+    up = JSON.parse(cache.get('up_' + str_(p.upload_id)) || 'null');
+    if (!up || up.user !== u.username) fail_('Upload expired — please upload the file again');
+  }
+  const res = UrlFetchApp.fetch(up.url, { method: 'put', contentType: 'application/octet-stream', payload: bytes, muteHttpExceptions: true, followRedirects: false,
+    headers: { 'Content-Range': 'bytes ' + offset + '-' + (offset + bytes.length - 1) + '/' + total } });
+  const code = res.getResponseCode();
+  if (code === 308) { cache.put('up_' + up.id, JSON.stringify(up), 21600); return { upload_id: up.id, done: false }; }
+  if (code !== 200 && code !== 201) fail_('Upload failed (HTTP ' + code + ') — please try again');
+  cache.remove('up_' + up.id);
+  const driveId = JSON.parse(res.getContentText()).id;
+  return saveFileRec_(u, { shift: { id: up.shift_id }, sv: { id: up.sv_id }, item: { id: up.item_id, name_zh: up.item_name, kind: up.kind }, slot: up.slot },
+    driveId, up.name, up.mime, total, p.thumb);
+}
+/** 上傳目的地：資料夾（紙本紀錄／照片時段）＋ Drive 檔名 */
+function uploadTarget_(u, p, shift, sv) {
   const item = Repo.get('UploadItems', p.item_id);
   if (!item) fail_('Upload item not found', 'NOT_FOUND');
   const slot = item.kind === 'photo' ? str_(p.slot) : '';
@@ -1349,16 +1390,18 @@ function uploadFile_(u, p) {
     const base = svFolder_(shift, sv);
     return slot ? childFolder_(childFolder_(base, '照片'), slotFolder_(slot)) : childFolder_(base, '紙本紀錄');
   });
-  const orig = safeName_(file.name || 'file');
+  const orig = safeName_((p.file && p.file.name) || p.name || 'file');
   // Drive 檔名不帶原檔名（原檔名只存在 Files.name 給系統顯示）；同一項第二份起加序號
   const ext = (orig.match(/\.[A-Za-z0-9]{1,8}$/) || [''])[0];
   const seq = Repo.all('Files').filter(x => x.sv_id === sv.id && x.item_id === item.id && str_(x.slot) === slot).length;
   const name = safeName_(shift.date + (slot ? '' : '_批次' + shift.shift_no) + '_' + sv.vessel_name + '_' + item.name_zh) + (seq ? '_' + (seq + 1) : '') + ext;
-  const f = folder.createFile(Utilities.newBlob(bytes, str_(file.mime) || 'application/octet-stream', name));
-  const thumb = str_(p.thumb);
-  const rec = { id: genId_(), shift_id: shift.id, sv_id: sv.id, item_id: item.id, item_name: item.name_zh, kind: item.kind, drive_id: f.getId(),
-    name: orig, mime: str_(file.mime), size: String(bytes.length), thumb: thumb.length <= MAX_THUMB_CHARS ? thumb : '',
-    uploaded_by: u.username, uploaded_at: nowIso_(), slot: slot };
+  return { shift, sv, item, slot, folder, name };
+}
+function saveFileRec_(u, t, driveId, origName, mime, size, thumb) {
+  thumb = str_(thumb);
+  const rec = { id: genId_(), shift_id: t.shift.id, sv_id: t.sv.id, item_id: t.item.id, item_name: t.item.name_zh, kind: t.item.kind, drive_id: driveId,
+    name: safeName_(origName || 'file'), mime: str_(mime), size: String(size), thumb: thumb.length <= MAX_THUMB_CHARS ? thumb : '',
+    uploaded_by: u.username, uploaded_at: nowIso_(), slot: t.slot };
   withLock_(() => Repo.insert('Files', rec));
   const out = Object.assign({}, rec); delete out.thumb;
   return out;
