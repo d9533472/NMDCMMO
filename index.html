@@ -258,6 +258,18 @@ body.viewing-as .header{box-shadow:inset 0 -3px 0 #e0a526}
 .audit-wrap{overflow-x:scroll;overflow-y:auto;max-height:calc(100vh - 230px);min-height:240px}
 .audit-tbl{table-layout:fixed;min-width:1100px;font-size:12px}
 .audit-tbl thead th{position:sticky;top:0;z-index:1}
+/* 總表：同樣固定高度捲動框；表頭可換行，欄寬依內容（.c-* 見 sumCol） */
+.sum-tbl{font-size:12px;width:auto;min-width:100%}
+.sum-tbl th{position:sticky;top:0;z-index:1;white-space:normal;vertical-align:bottom;line-height:1.3}
+.sum-tbl th,.sum-tbl td{padding:6px 8px}
+.sum-tbl td{white-space:nowrap}
+.sum-tbl .c-num{text-align:center;min-width:44px;max-width:64px}
+.sum-tbl .c-dt{min-width:76px}
+.sum-tbl td.c-dt{white-space:normal}
+.sum-tbl .c-txt{min-width:110px;max-width:200px}
+.sum-tbl td.c-txt{white-space:normal}
+.sum-tbl .c-long{min-width:260px}
+.sum-tbl td.c-long{white-space:normal}
 table.tbl{width:100%;border-collapse:collapse;font-size:13px}
 .tbl th{text-align:left;font-weight:600;font-size:12px;color:var(--muted);padding:9px 12px;border-bottom:1px solid var(--border);background:#fafbfc;white-space:nowrap}
 .tbl td{padding:9px 12px;border-bottom:1px solid var(--border);vertical-align:top}
@@ -3693,6 +3705,14 @@ function summaryRows() {
   }));
   return { head, rows };
 }
+/** 總表欄寬分類：數字欄窄而置中、日期時間兩行、長文字可換行 */
+function sumCol(h) {
+  if (/^(批次|預觀測\(分\)|實際觀測時長\(分\)|暫停施工次數|目擊次數|文件|照片)$/.test(h)) return 'c-num';
+  if (/(開始|結束)$/.test(h)) return 'c-dt';
+  if (h === '工作範疇') return 'c-txt';
+  if (h === '規則提醒') return 'c-long';
+  return '';
+}
 function renderSummary() {
   setTitle(L('Summary sheet', '總表'));
   const { head, rows } = summaryRows(), miss = head.indexOf('缺件');
@@ -3702,10 +3722,10 @@ function renderSummary() {
         <a class="btn btn-sm" target="_blank" href="${esc(S.rootUrl)}">📁 ${L('Drive folder', 'Drive 資料夾')}</a>
         <button class="btn btn-sm" onclick="downloadCsv('MMO_summary_'+today()+'.csv',[summaryRows().head].concat(summaryRows().rows.map(r=>r.cells)))">⬇ CSV</button>
         <button class="btn btn-sm adm" onclick="rebuildSheet(this)">🔄 ${L('Rebuild sheet', '重建試算表')}</button></div></div>
-      ${rows.length ? `<div class="table-wrap"><table class="tbl" style="font-size:12px"><tr>${head.map(h => `<th>${esc(h)}</th>`).join('')}</tr>
+      ${rows.length ? `<div class="audit-wrap"><table class="tbl sum-tbl"><thead><tr>${head.map(h => `<th class="${sumCol(h)}">${esc(h)}</th>`).join('')}</tr></thead><tbody>
         ${rows.map(r => `<tr class="click" onclick="go('shift','${r.s.id}','${r.sv.id}')">${r.cells.map((c, i) => i === miss
-          ? `<td style="white-space:nowrap">${r.sv.checks.missing.length ? `<button class="btn btn-sm" onclick="event.stopPropagation();missingModal('${r.sv.id}')">${L('Details', '詳情')} (${r.sv.checks.missing.length})</button>` : '—'}</td>`
-          : `<td style="${i >= head.length - 3 ? '' : 'white-space:nowrap'}">${esc(c)}</td>`).join('')}</tr>`).join('')}</table></div>`
+          ? `<td>${r.sv.checks.missing.length ? `<button class="btn btn-sm" onclick="event.stopPropagation();missingModal('${r.sv.id}')">${L('Details', '詳情')} (${r.sv.checks.missing.length})</button>` : '—'}</td>`
+          : `<td class="${sumCol(head[i])}">${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
         : `<div class="empty">${L('No data yet', '尚無資料')}</div>`}</div>`;
 }
 function missingModal(svId) {
