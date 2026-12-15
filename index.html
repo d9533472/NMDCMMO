@@ -3256,7 +3256,14 @@ function renderSightings() {
     ${list.length ? `<div class="table-wrap"><table class="tbl"><tr><th>${L('Time', '時間')}</th><th>${L('Batch', '批次')}</th><th>${L('MMO vessel', 'MMO 船')}</th><th>${L('Species', '物種')}</th><th>${L('Count', '數量')}</th><th>${L('Detection', '偵測')}</th><th>${L('Distance', '距離')}</th><th>${L('Action', '處置')}</th><th>${L('Position', '位置')}</th></tr>
       ${list.map(x => { const r = row(x); return `<tr class="click" onclick="go('shift','${x.shift_id}','${x.sv_id}')"><td class="mono">${fmtT(x.time, true)}</td><td>${esc(r.s.date || '')} #${esc(r.s.shift_no || '')}</td><td>${esc(r.sv.vessel_name || '')}</td>
         <td>${esc(biName(x.species))}</td><td>${esc(x.count)}</td><td>${esc(biName(x.detection))}</td><td>${x.min_distance_m ? esc(x.min_distance_m) + ' m' : '—'} ${bool(x.in_alert_zone) ? `<span class="tag red">${L('Alert', '警戒區')}</span>` : ''}</td>
-        <td>${esc(biName(x.action))}</td><td class="mono">${x.lat ? esc(x.lat + ', ' + x.lon) : '—'}</td></tr>`; }).join('')}</table></div>` : `<div class="empty">${L('No sightings', '沒有目擊紀錄')}</div>`}</div>`;
+        <td>${esc(biName(x.action))}</td><td>${sightPos(x, r.s)}</td></tr>`; }).join('')}</table></div>` : `<div class="empty">${L('No sightings', '沒有目擊紀錄')}</div>`}</div>`;
+}
+/** 位置欄：批次工區名稱＋座標（有填目擊座標用目擊座標，沒填用後台工區清單的座標） */
+function sightPos(x, s) {
+  const site = sites().find(t => t.name === s.site);
+  const ll = x.lat && x.lon ? x.lat + ', ' + x.lon : site && isFinite(site.lat) && isFinite(site.lon) ? site.lat + ', ' + site.lon : '';
+  if (!s.site && !ll) return '—';
+  return `${s.site ? esc(biName(s.site)) : ''}${ll ? `<div class="mono small muted" style="white-space:nowrap">${esc(ll)}</div>` : ''}`;
 }
 function exportSightings() {
   const rows = [['日期', '批次', '工區', '施工船', 'MMO 船', '目擊時間', '物種', '數量', '母子對', '偵測方式', '觀察方位(°)', '游行方向', '觀察位置', '與船距離(m)', '與施工點距離(m)', '進入警戒區',
