@@ -4710,9 +4710,37 @@ function envDaily() {
         <button class="btn btn-primary btn-sm" onclick="envSaveDaily(this)">💾 ${L('Save', '儲存')}</button></div></div>
       ${vs.length ? `<div class="table-wrap"><table class="tbl" id="envDaily"><tr><th>${L('Vessel', '船名')}</th>${keys.map(k => `<th>${L(ENV_LABEL[k][0], ENV_LABEL[k][1])}</th>`).join('')}<th>${L('Remark', '備註')}</th></tr>
         ${vs.map(v => { const r = rec(v);
-          return `<tr data-vid="${v.id}"><td style="white-space:nowrap"><b>${esc(v.name)}</b>${r.id ? ' <span class="tag green">✓</span>' : ''}</td>
+          return `<tr data-vid="${v.id}"><td style="white-space:nowrap"><a href="javascript:void 0" title="${L('Monthly records', '看這艘船的每月資料')}" onclick="envVesselMonth('${v.id}', '${date.slice(0, 7)}')"><b>${esc(v.name)}</b></a>${r.id ? ' <span class="tag green">✓</span>' : ''}</td>
             ${keys.map(k => inp(v, k, r)).join('')}<td><input class="env-in" style="min-width:140px" data-k="remark" value="${esc(r.remark)}" oninput="ENV.dirty=true"></td></tr>`; }).join('')}</table></div>`
         : `<div class="empty">${L('No vessels need a report on this date. Set charter dates and “Daily environmental report required” in Back office › Vessels.', '這天沒有需填報的船。請到後台 › 船舶設定租期並勾選「需填每日環保資料」。')}</div>`}</div>`;
+}
+// ---- 點船名：看這艘船一個月一個月的每日資料 ----
+function envVesselMonth(vid, m) {
+  const v = S.vessels.find(x => x.id === vid); if (!v) return;
+  let box = document.getElementById('envVM');
+  if (!box) { openModal(`📅 ${esc(v.name)} · ${L('Monthly records', '每月資料')}`, '<div id="envVM"></div>', { wide: true }); box = document.getElementById('envVM'); }
+  const E = envData(), td = today(), keys = ENV_DAILY_KEYS.filter(k => k !== 'fuel2_used_m3' || v.fuel_type2 || E.daily.some(x => x.vessel_id === vid && x.fuel2_used_m3));
+  const prev = addDays(m + '-01', -1).slice(0, 7), next = addDays(m + '-28', 7).slice(0, 7);
+  const days = [];
+  for (let d = m + '-01'; d.slice(0, 7) === m && d <= td; d = addDays(d, 1)) {
+    const r = E.daily.find(x => x.vessel_id === vid && x.date === d);
+    if (r || envVesselsOn(d).some(x => x.id === vid)) days.push({ d, r });
+  }
+  const got = days.filter(x => x.r), miss = days.length - got.length, sum = k => got.reduce((n, x) => n + envNum(x.r[k]), 0);
+  const pobDays = got.filter(x => x.r.pob !== '' && x.r.pob != null), co2 = got.reduce((n, x) => n + envCo2Day(v, x.r), 0);
+  const wd = d => L(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], ['日', '一', '二', '三', '四', '五', '六'])[new Date(d + 'T00:00:00Z').getUTCDay()];
+  box.innerHTML = `
+    <div class="toolbar" style="margin-bottom:10px">
+      <button class="btn btn-sm" onclick="envVesselMonth('${vid}', '${prev}')">◀</button>
+      <input type="month" style="width:auto" value="${m}" max="${td.slice(0, 7)}" onchange="this.value && envVesselMonth('${vid}', this.value)">
+      <button class="btn btn-sm" onclick="envVesselMonth('${vid}', '${next}')" ${next > td.slice(0, 7) ? 'disabled' : ''}>▶</button>
+      <span class="small muted">${L(`Reported ${got.length} / ${days.length} days`, `已填 ${got.length} / ${days.length} 天`)}${miss ? ` · <span style="color:var(--red,#c0392b)">${L(`${miss} missing`, `缺 ${miss} 天`)}</span>` : ''} · ${L('Click a date to edit it', '點日期可跳去填該日')}</span></div>
+    ${days.length ? `<div class="table-wrap"><table class="tbl"><tr><th>${L('Date', '日期')}</th>${keys.map(k => `<th>${L(ENV_LABEL[k][0], ENV_LABEL[k][1])}</th>`).join('')}<th>CO₂ (t)</th><th>${L('Remark', '備註')}</th></tr>
+      ${days.map(({ d, r }) => `<tr${r ? '' : ' style="background:rgba(220,53,69,.08)"'}><td style="white-space:nowrap"><a href="javascript:void 0" onclick="this.closest('.modal-bg').remove(); envSetDate('${d}')">${d.slice(5).replace('-', '/')}（${wd(d)}）</a></td>
+        ${r ? keys.map(k => `<td class="mono">${esc(r[k])}</td>`).join('') + `<td class="mono">${r.fuel_used_m3 !== '' || r.fuel2_used_m3 ? fmtN(envCo2Day(v, r), 3) : ''}</td><td>${esc(r.remark)}</td>`
+          : `<td colspan="${keys.length + 2}" class="muted">${L('Not reported', '未填')}</td>`}</tr>`).join('')}
+      <tr style="font-weight:700"><td>${L('Total', '合計')}</td>${keys.map(k => `<td class="mono">${k === 'pob' ? (pobDays.length ? L('avg ', '平均 ') + fmtN(sum('pob') / pobDays.length, 1) : '') : fmtN(sum(k), 3)}</td>`).join('')}<td class="mono">${fmtN(co2, 3)}</td><td></td></tr></table></div>`
+      : `<div class="empty">${L('No records this month.', '這個月沒有資料。')}</div>`}`;
 }
 async function envSetDate(d) {
   if (!d || d > today()) return;
