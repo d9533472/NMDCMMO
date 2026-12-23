@@ -384,6 +384,9 @@ body.has-pend #content{padding-bottom:96px}
 .item{border:1px solid var(--border);border-radius:var(--radius-lg);padding:12px;background:#fff;display:flex;flex-direction:column;gap:8px}
 .item.ok{border-color:#a8dcbd;background:#fbfefc}
 .item.miss{border-color:#f0d48a}
+.item.na{background:#f6f7f9;border-style:dashed}
+.item.na .item-h b{color:var(--muted)}
+.na-chk{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);cursor:pointer;user-select:none}
 .item-h{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
 .item-h b{font-size:13.5px;color:var(--navy)}
 .files{display:flex;flex-direction:column;gap:4px}
@@ -3052,24 +3055,32 @@ function slotLabel(k) {
   const e = k.slice(11, 13) === '00' ? '12' : '24';
   return L(k.slice(5, 10) + ' ' + k.slice(11, 13) + ':00–' + e + ':00', Number(k.slice(5, 7)) + '月' + Number(k.slice(8, 10)) + '日 ' + k.slice(11, 13) + '時~' + e + '時');
 }
+// 上傳格勾「不需提供」：不算缺件（後端 checks_ 同規則）；文件存 item_id，照片存 item_id|時段
+function toggleNa(svId, key, on) {
+  const sv = S.svs.find(x => x.id === svId), na = json(sv.na_items, []).filter(k => k !== key);
+  if (on) na.push(key);
+  saveSv(svId, { na_items: JSON.stringify(na) });
+}
 function uploadGrid(sv, ed) {
-  const hasS = S.sightings.some(x => x.sv_id === sv.id), hasP = S.pauses.some(x => x.sv_id === sv.id), hasPam = crewHasPam(sv.crew);
+  const hasS = S.sightings.some(x => x.sv_id === sv.id), hasP = S.pauses.some(x => x.sv_id === sv.id), hasPam = crewHasPam(sv.crew), na = json(sv.na_items, []);
   const list = itemsActive().concat(S.items.filter(i => !bool(i.active) && S.files.some(f => f.sv_id === sv.id && f.item_id === i.id)));
   const card = (i, slot) => {
     const kind = i.kind === 'photo' ? 'photo' : 'doc';
     const fs = S.files.filter(f => f.sv_id === sv.id && f.item_id === i.id && (!slot || f.slot === slot));
-    const needed = bool(i.required) && (i.cond !== 'sighting' || hasS) && (i.cond !== 'pause' || hasP) && (i.cond !== 'pam' || hasPam) && !pamLogExempt(i, sv);
+    const want = bool(i.required) && (i.cond !== 'sighting' || hasS) && (i.cond !== 'pause' || hasP) && (i.cond !== 'pam' || hasPam) && !pamLogExempt(i, sv);
+    const key = slot ? i.id + '|' + slot : i.id, isNa = na.indexOf(key) >= 0, needed = want && !isNa;
     const cond = i.cond === 'sighting' ? L('if sighting', '有目擊時') : i.cond === 'pause' ? L('if paused', '有暫停施工時') : i.cond === 'pam' ? L('if a PAMO is on board', '船上有 PAMO 時') : '';
     const nm = LANG === 'zh' ? i.name_zh : (i.name_en || i.name_zh);
-    return `<div class="item ${fs.length ? 'ok' : (needed ? 'miss' : '')}">
-        <div class="item-h"><div><b>${esc(nm)}</b><div class="small muted">${needed ? L('Required', '必傳') : (bool(i.required) ? L('Not needed', '免傳') : L('Optional', '選填'))}${cond ? ' · ' + cond : ''}${kind === 'photo' ? ' · ' + L('multiple allowed', '可多張') : ''}</div>
+    return `<div class="item ${fs.length ? 'ok' : isNa ? 'na' : (needed ? 'miss' : '')}">
+        <div class="item-h"><div><b>${esc(nm)}</b><div class="small muted">${isNa ? L('Not provided (ticked)', '不需提供（已勾選）') : needed ? L('Required', '必傳') : (bool(i.required) ? L('Not needed', '免傳') : L('Optional', '選填'))}${cond ? ' · ' + cond : ''}${kind === 'photo' ? ' · ' + L('multiple allowed', '可多張') : ''}</div>
           ${i.note ? `<div class="small" style="margin-top:2px;white-space:pre-line">${esc(i.note)}</div>` : ''}</div>
-          ${fs.length ? `<span class="tag green">✓ ${fs.length}</span>` : (needed ? `<span class="tag amber">${L('Missing', '缺')}</span>` : '')}</div>
+          ${fs.length ? `<span class="tag green">✓ ${fs.length}</span>` : isNa ? `<span class="tag">${L('N/A', '免提供')}</span>` : (needed ? `<span class="tag amber">${L('Missing', '缺')}</span>` : '')}</div>
         ${kind === 'photo' ? `<div class="thumbs">${fs.map(f => `<div class="thumb" onclick="viewFile('${f.id}')" title="${esc(f.name)}">${THUMBS[f.id] ? `<img src="${THUMBS[f.id]}">` : '📷'}
             ${ed ? `<button class="x w" onclick="event.stopPropagation();delFile('${f.id}')">×</button>` : ''}</div>`).join('')}</div>`
           : `<div class="files">${fs.map(f => `<div class="file">${f.mime.indexOf('pdf') >= 0 ? '📕' : f.mime.indexOf('image') === 0 ? '🖼' : '📄'}<a onclick="viewFile('${f.id}')" title="${esc(f.name)}">${esc(f.name)}</a>
             <span class="muted">${fmtSize(f.size)}</span>${ed ? `<button class="btn btn-sm w" style="padding:1px 6px" onclick="delFile('${f.id}')">×</button>` : ''}</div>`).join('')}</div>`}
         ${ed ? `<label class="btn btn-sm w" style="justify-content:center">⬆ ${L('Upload', '上傳')}<input type="file" multiple hidden ${kind === 'photo' ? 'accept="image/*"' : 'accept=".pdf,image/*,.doc,.docx,.xls,.xlsx"'} onchange="uploadFiles('${sv.id}','${i.id}',this,'${slot || ''}')"></label>` : ''}
+        ${ed && (want || isNa) ? `<label class="na-chk"><input type="checkbox" ${isNa ? 'checked' : ''} onchange="toggleNa('${sv.id}','${key}',this.checked)">${L('Not required to provide', '不需提供')}</label>` : ''}
       </div>`;
   };
   const head = (ico, title) => `<h4 class="up-h">${ico} ${title}</h4>`;

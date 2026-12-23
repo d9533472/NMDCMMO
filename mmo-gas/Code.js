@@ -10,7 +10,7 @@
 // 角色：admin（全部，固定）＋後台自訂角色（Roles 表，勾選 PERMS 裡的功能）；預設 mmo（填報批次）、viewer（唯讀共用帳號）
 // ============================================================
 
-const VERSION = '1.12.0';
+const VERSION = '1.13.0';
 // 自動編號的批次從 10 號開始（1–9 號是年初作業，之後手動補登）
 const FIRST_AUTO_SHIFT_NO = 10;
 const ROOT_FOLDER_ID = '1uVkbv4tndRVERhrHmHUzaTvPlHaFV4em';
@@ -30,7 +30,7 @@ const SCHEMAS = {
   Shifts: ['id','shift_no','date','site','scope','turbine_no','construction_vessel_id','construction_vessel','status','remark','folder_id',
     'created_by','created_at','updated_by','updated_at','closed_by','closed_at','trk_excl'],
   ShiftVessels: ['id','shift_id','vessel_id','vessel_name','mmsi','sort','crew','pre_start','pre_end','work_start','full_start','work_end',
-    'lat','lon','pos_time','pos_source','weather','sea_state','remark','folder_id','updated_by','updated_at'],
+    'lat','lon','pos_time','pos_source','weather','sea_state','remark','folder_id','updated_by','updated_at','na_items'],
   Pauses: ['id','shift_id','sv_id','start','end','reason','sighting_id','monitoring','restart','remark','created_by','created_at','updated_at','pre_start','pre_end'],
   Sightings: ['id','shift_id','sv_id','time','species','count','detection','min_distance_m','in_alert_zone','action','left_time',
     'lat','lon','behavior','remark','bearing','direction','deck','vessel_dist_m','piling_status','mother_calf','image',
@@ -1047,6 +1047,7 @@ function checks_(sv, pauses, sightings, files, items, st, pos, svs, shiftNo) {
   });
 
   const hasSighting = ss.length > 0, hasPause = ps.length > 0, hasPam = crewHasPam_(sv.crew);
+  const na = parseJson_(sv.na_items, []);   // 上傳格勾「不需提供」：文件存 item_id，照片存 item_id|時段
   const missing = [];
   const cnt = { doc: [0, 0], photo: [0, 0] }, slots = shiftSlots_(sv, svs || [sv]);
   items.filter(i => bool_(i.active) && bool_(i.required)).forEach(i => {
@@ -1057,12 +1058,14 @@ function checks_(sv, pauses, sightings, files, items, st, pos, svs, shiftNo) {
     const k = i.kind === 'photo' ? 'photo' : 'doc';
     if (k === 'photo') {   // 照片每 12 小時時段各一組
       slots.forEach(t => {
+        if (na.indexOf(i.id + '|' + t) >= 0) return;
         cnt.photo[1]++;
         if (files.some(f => f.sv_id === sv.id && f.item_id === i.id && f.slot === t)) cnt.photo[0]++;
         else missing.push({ item_id: i.id, en: (i.name_en || i.name_zh) + ' ' + slotLabel_(t), zh: i.name_zh + ' ' + slotLabelZh_(t) });
       });
       return;
     }
+    if (na.indexOf(i.id) >= 0) return;
     cnt[k][1]++;
     if (files.some(f => f.sv_id === sv.id && f.item_id === i.id)) cnt[k][0]++;
     else missing.push({ item_id: i.id, en: i.name_en || i.name_zh, zh: i.name_zh });
@@ -1204,7 +1207,7 @@ function deleteShift_(id) {
 }
 const CREW_FIELDS = ['crew'];
 const PAUSE_FIELDS = ['start','end','reason','sighting_id','monitoring','restart','remark','pre_start','pre_end'];
-const SV_FIELDS = ['pre_start','pre_end','work_start','full_start','work_end','lat','lon','pos_time','pos_source','weather','sea_state','remark'];
+const SV_FIELDS = ['pre_start','pre_end','work_start','full_start','work_end','lat','lon','pos_time','pos_source','weather','sea_state','remark','na_items'];
 const SV_TIME_FIELDS = { pre_start: 1, pre_end: 1, work_start: 1, full_start: 1, work_end: 1, pos_time: 1 };
 // 一個批次＝預觀測開始到施工船宣布停工（施工期間觀測結束）：這段期間 MMO 船與施工船自動記錄軌跡，暫停施工不中斷
 const AUTO_TRACK = '批次自動記錄';
