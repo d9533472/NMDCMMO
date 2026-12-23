@@ -10,7 +10,7 @@
 // 角色：admin（全部，固定）＋後台自訂角色（Roles 表，勾選 PERMS 裡的功能）；預設 mmo（填報批次）、viewer（唯讀共用帳號）
 // ============================================================
 
-const VERSION = '1.11.0';
+const VERSION = '1.11.3';
 // 自動編號的批次從 10 號開始（1–9 號是年初作業，之後手動補登）
 const FIRST_AUTO_SHIFT_NO = 10;
 const ROOT_FOLDER_ID = '1uVkbv4tndRVERhrHmHUzaTvPlHaFV4em';
@@ -919,7 +919,7 @@ function buildState_(rev) {
   const sightings = Repo.all('Sightings');
   const files = Repo.all('Files').map(f => { const c = Object.assign({}, f); delete c.thumb; return c; });
   const items = Repo.all('UploadItems');
-  svs.forEach(sv => { sv.checks = checks_(sv, pauses, sightings, files, items, st, posFor_(sv, shifts.find(x => x.id === sv.shift_id), st), svs); });
+  svs.forEach(sv => { sv.checks = checks_(sv, pauses, sightings, files, items, st, posFor_(sv, shifts.find(x => x.id === sv.shift_id), st), svs, (shifts.find(x => x.id === sv.shift_id) || {}).shift_no); });
   const out = {
     version: VERSION, settings: pub, rev: rev,
     vessels: Repo.all('Vessels'), observers: Repo.all('Observers'), items: items,
@@ -976,7 +976,7 @@ function slotLabel_(k) { return k.slice(5, 10) + ' ' + k.slice(11, 13) + ':00–
 function slotLabelZh_(k) { return Number(k.slice(5, 7)) + '月' + Number(k.slice(8, 10)) + '日 ' + k.slice(11, 13) + '時~' + (k.slice(11, 13) === '00' ? '12' : '24') + '時'; }
 function slotFolder_(k) { return k.slice(5, 10) + '_' + k.slice(11, 13) + '-' + (k.slice(11, 13) === '00' ? '12' : '24'); }
 /** 回傳 { status, warnings:[{code,en,zh}], missing:[{item_id,en,zh}], docs:[have,need], photos:[have,need] } */
-function checks_(sv, pauses, sightings, files, items, st, pos, svs) {
+function checks_(sv, pauses, sightings, files, items, st, pos, svs, shiftNo) {
   const W = [];
   const add = (code, en, zh, pauseId) => W.push({ code: code, en: en, zh: zh, pause_id: pauseId || '' });
   const preMin = Number(st.pre_watch_min) || 30, alertM = Number(st.alert_zone_m) || 750;
@@ -1053,6 +1053,7 @@ function checks_(sv, pauses, sightings, files, items, st, pos, svs) {
     if (i.cond === 'sighting' && !hasSighting) return;
     if (i.cond === 'pause' && !hasPause) return;
     if (i.cond === 'pam' && !hasPam) return;
+    if (pamLogExempt_(i, shiftNo)) return;
     const k = i.kind === 'photo' ? 'photo' : 'doc';
     if (k === 'photo') {   // 照片每 12 小時時段各一組
       slots.forEach(t => {
@@ -1240,6 +1241,8 @@ function crewIds_(crew) {
   return Object.keys(c).reduce((a, k) => a.concat(String((c[k] && c[k].id) || '').split(',').filter(Boolean)), []);
 }
 /** 船上有排 PAMO（被動聲學觀察員）：職位名稱 PAM 開頭的有勾人 */
+/** 批次 1–9（年初作業）還沒用被動聲學監測記錄表，免傳；前端 pamLogExempt 同規則 */
+function pamLogExempt_(item, shiftNo) { const n = Number(shiftNo); return item.name_zh === '被動聲學監測記錄表' && n >= 1 && n <= 9; }
 function crewHasPam_(crew) {
   const c = typeof crew === 'string' ? parseJson_(crew, {}) : (crew || {});
   return Object.keys(c).some(k => /^PAM/i.test(k) && String((c[k] && c[k].id) || '').split(',').some(Boolean));
@@ -1937,7 +1940,7 @@ function rebuildSummary_() {
   const rows = [];
   shifts.forEach(s => {
     svs.filter(x => x.shift_id === s.id).sort((a, b) => Number(a.sort) - Number(b.sort)).forEach(sv => {
-      const ck = checks_(sv, pauses, sightings, files, items, st, posFor_(sv, s, st), svs);
+      const ck = checks_(sv, pauses, sightings, files, items, st, posFor_(sv, s, st), svs, s.shift_no);
       const crew = parseJson_(sv.crew, {});
       const ps = pauses.filter(p => p.sv_id === sv.id);
       const ss = sightings.filter(x => x.sv_id === sv.id);

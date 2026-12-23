@@ -2794,6 +2794,8 @@ function crewRead(root) {
   });
   return c;
 }
+// 同後端 pamLogExempt_：批次 1–9 還沒用被動聲學監測記錄表，免傳
+function pamLogExempt(i, sv) { const n = Number((shiftOf(sv.shift_id) || {}).shift_no); return i.name_zh === '被動聲學監測記錄表' && n >= 1 && n <= 9; }
 // 同後端 crewHasPam_：職位名稱 PAM 開頭的有勾人＝船上有被動聲學
 function crewHasPam(crew) {
   let c = crew; if (typeof c === 'string') { try { c = JSON.parse(c || '{}'); } catch (e) { c = {}; } }
@@ -3027,7 +3029,7 @@ function uploadGrid(sv, ed) {
   const card = (i, slot) => {
     const kind = i.kind === 'photo' ? 'photo' : 'doc';
     const fs = S.files.filter(f => f.sv_id === sv.id && f.item_id === i.id && (!slot || f.slot === slot));
-    const needed = bool(i.required) && (i.cond !== 'sighting' || hasS) && (i.cond !== 'pause' || hasP) && (i.cond !== 'pam' || hasPam);
+    const needed = bool(i.required) && (i.cond !== 'sighting' || hasS) && (i.cond !== 'pause' || hasP) && (i.cond !== 'pam' || hasPam) && !pamLogExempt(i, sv);
     const cond = i.cond === 'sighting' ? L('if sighting', '有目擊時') : i.cond === 'pause' ? L('if paused', '有暫停施工時') : i.cond === 'pam' ? L('if a PAMO is on board', '船上有 PAMO 時') : '';
     const nm = LANG === 'zh' ? i.name_zh : (i.name_en || i.name_zh);
     return `<div class="item ${fs.length ? 'ok' : (needed ? 'miss' : '')}">
