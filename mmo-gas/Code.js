@@ -10,7 +10,7 @@
 // 角色：admin（全部，固定）＋後台自訂角色（Roles 表，勾選 PERMS 裡的功能）；預設 mmo（填報批次）、viewer（唯讀共用帳號）
 // ============================================================
 
-const VERSION = '1.11.3';
+const VERSION = '1.12.0';
 // 自動編號的批次從 10 號開始（1–9 號是年初作業，之後手動補登）
 const FIRST_AUTO_SHIFT_NO = 10;
 const ROOT_FOLDER_ID = '1uVkbv4tndRVERhrHmHUzaTvPlHaFV4em';
@@ -956,7 +956,7 @@ function posFor_(sv, shift, st) {
 }
 
 // ============ 規則檢核（依作業指引） ============
-/** 12 小時時段（00–12、12–24）：預觀測開始到實際觀測結束，進行中算到現在；結束剛好在 12:00 不算下一段。前端 svSlots 同規則 */
+/** 12 小時時段（00–12、12–24）：預觀測開始到施工期間觀測結束，進行中算到現在；結束剛好在 12:00 不算下一段。前端 svSlots 同規則 */
 function slotsOf_(from, to) {
   if (!from) return [];
   const abs = t => Date.UTC(Number(t.slice(0, 4)), Number(t.slice(5, 7)) - 1, Number(t.slice(8, 10)), Number(t.slice(11, 13)), Number(t.slice(14, 16)));
@@ -964,7 +964,7 @@ function slotsOf_(from, to) {
   for (let t = Math.floor(a / H12) * H12; t <= b; t += H12) out.push(new Date(t).toISOString().slice(0, 13).replace('T', '_'));
   return out;
 }
-/** 同批次各船時段同步：自最早的預觀測開始到最晚的實際觀測結束（有船仍進行中就算到現在）；此船尚未開始則無時段。前端 svSlots 同規則 */
+/** 同批次各船時段同步：自最早的預觀測開始到最晚的施工期間觀測結束（有船仍進行中就算到現在）；此船尚未開始則無時段。前端 svSlots 同規則 */
 function shiftSlots_(sv, svs) {
   if (!sv.pre_start) return [];
   const sib = svs.filter(x => x.shift_id === sv.shift_id && x.pre_start);
@@ -996,15 +996,15 @@ function checks_(sv, pauses, sightings, files, items, st, pos, svs, shiftNo) {
     if (d < 0) add('pre_order', 'Pre-watch end is before its start', '預觀測結束早於開始');
     else if (d < preMin) add('pre_short', 'Pre-watch only ' + d + ' min (< ' + preMin + ')', '預觀測僅 ' + d + ' 分鐘（未滿 ' + preMin + ' 分）');
   }
-  if (sv.work_start && !sv.pre_end) add('no_pre', 'Observation started without a completed pre-watch', '未完成預觀測即開始實際觀測');
-  if (sv.work_start && sv.pre_end && mins_(sv.pre_end, sv.work_start) < 0) add('work_early', 'Observation started before pre-watch ended', '實際觀測開始早於預觀測結束');
-  if (sv.work_start && sv.work_end && mins_(sv.work_start, sv.work_end) < 0) add('work_order', 'Observation end is before its start', '實際觀測結束早於開始');
+  if (sv.work_start && !sv.pre_end) add('no_pre', 'Observation started without a completed pre-watch', '未完成預觀測即開始施工期間觀測');
+  if (sv.work_start && sv.pre_end && mins_(sv.pre_end, sv.work_start) < 0) add('work_early', 'Observation started before pre-watch ended', '施工期間觀測開始早於預觀測結束');
+  if (sv.work_start && sv.work_end && mins_(sv.work_start, sv.work_end) < 0) add('work_order', 'Observation end is before its start', '施工期間觀測結束早於開始');
   if (sv.work_end && openPause) add('pause_open', 'A pause has no resume time', '有暫停施工未記錄回復施工時間');
   const respMin = Number(st.response_min) || 10, repreMin = Number(st.repre_pause_min) || 60;
   const inZone = s => bool_(s.in_alert_zone) || (s.min_distance_m !== '' && Number(s.min_distance_m) <= alertM);
-  // 預觀測與實際觀測開始應於白天（日落前）且視線良好（非大雨、大霧）
+  // 預觀測與施工期間觀測開始應於白天（日落前）且視線良好（非大雨、大霧）
   if (pos && isFinite(pos.lat) && isFinite(pos.lon)) {
-    [['pre_start', 'Pre-watch', '預觀測'], ['work_start', 'Observation', '實際觀測']].forEach(f => {
+    [['pre_start', 'Pre-watch', '預觀測'], ['work_start', 'Observation', '施工期間觀測']].forEach(f => {
       const v = sv[f[0]];
       if (!v) return;
       const sun = sunTimes_(v.slice(0, 10), pos.lat, pos.lon);
@@ -1032,7 +1032,7 @@ function checks_(sv, pauses, sightings, files, items, st, pos, svs, shiftNo) {
   bs.forEach(s => {
     if (!inZone(s)) return;
     const t = tms_(s.time), hh = s.time.slice(11, 16);
-    // 實際觀測開始前的警戒區內目擊 → 鯨豚離開後須重新預觀測（預觀測開始要晚於離開時間）
+    // 施工期間觀測開始前的警戒區內目擊 → 鯨豚離開後須重新預觀測（預觀測開始要晚於離開時間）
     if (sv.work_start && t < tms_(sv.work_start)) {
       if (sv.pre_start && tms_(s.left_time || s.time) > tms_(sv.pre_start)) add('pre_redo', 'Pre-watch was not restarted after the sighting at ' + hh, hh + ' 目擊鯨豚後未重新開始預觀測');
       return;
@@ -1041,7 +1041,7 @@ function checks_(sv, pauses, sightings, files, items, st, pos, svs, shiftNo) {
     const during = t >= tms_(sv.work_start) && (!sv.work_end || t <= tms_(sv.work_end));
     if (!during) return;
     const p = ps.find(x => x.sighting_id === s.id) || ps.find(x => tms_(x.start) >= t - 5 * 60000 && tms_(x.start) <= t + 30 * 60000);
-    if (!p) add('no_pause', 'Sighting in the alert zone at ' + hh + ' during observation with no pause recorded', hh + ' 實際觀測中於警戒區內目擊，但無暫停施工紀錄');
+    if (!p) add('no_pause', 'Sighting in the alert zone at ' + hh + ' during observation with no pause recorded', hh + ' 施工期間觀測中於警戒區內目擊，但無暫停施工紀錄');
     else if (mins_(s.time, p.start) > respMin) add('slow_response', 'Work paused ' + mins_(s.time, p.start) + ' min after the sighting at ' + hh + ' (> ' + respMin + ')',
       hh + ' 目擊後 ' + mins_(s.time, p.start) + ' 分鐘才暫停施工（應於 ' + respMin + ' 分鐘內啟動應變）');
   });
@@ -1206,7 +1206,7 @@ const CREW_FIELDS = ['crew'];
 const PAUSE_FIELDS = ['start','end','reason','sighting_id','monitoring','restart','remark','pre_start','pre_end'];
 const SV_FIELDS = ['pre_start','pre_end','work_start','full_start','work_end','lat','lon','pos_time','pos_source','weather','sea_state','remark'];
 const SV_TIME_FIELDS = { pre_start: 1, pre_end: 1, work_start: 1, full_start: 1, work_end: 1, pos_time: 1 };
-// 一個批次＝預觀測開始到施工船宣布停工（實際觀測結束）：這段期間 MMO 船與施工船自動記錄軌跡，暫停施工不中斷
+// 一個批次＝預觀測開始到施工船宣布停工（施工期間觀測結束）：這段期間 MMO 船與施工船自動記錄軌跡，暫停施工不中斷
 const AUTO_TRACK = '批次自動記錄';
 function activeSv_(sv) { return !!sv.pre_start && !sv.work_end; }
 /** 依目前進行中的批次，開始或停止指定船舶的軌跡；手動開始的軌跡不會被自動停止。失敗不影響原本的儲存 */
@@ -1933,9 +1933,9 @@ function rebuildSummary_() {
   const slots = lines_(st.crew_slots);
   const shifts = Repo.all('Shifts').sort((a, b) => (b.date + b.shift_no).localeCompare(a.date + a.shift_no, undefined, { numeric: true }));
   const svs = Repo.all('ShiftVessels'), pauses = Repo.all('Pauses'), sightings = Repo.all('Sightings'), files = Repo.all('Files'), items = Repo.all('UploadItems');
-  const STATUS = { idle: '未開始', pre: '預觀測中', preDone: '預觀測完成', work: '實際觀測中', paused: '暫停施工中', done: '已完成' };
+  const STATUS = { idle: '未開始', pre: '預觀測中', preDone: '預觀測完成', work: '施工期間觀測中', paused: '暫停施工中', done: '已完成' };
   const head = ['日期', '批次', '工區', '工作範疇', '施工船', 'MMO 船'].concat(slots).concat(['預觀測開始', '預觀測結束', '預觀測(分)',
-    '實際觀測開始', '實際觀測結束', '實際觀測時長(分)', '暫停施工次數', '暫停施工總計(分)', '目擊次數', '物種', '警戒區內目擊', '緯度', '經度', '風速(kn)', '浪高(m)',
+    '施工期間觀測開始', '施工期間觀測結束', '施工期間觀測時長(分)', '暫停施工次數', '暫停施工總計(分)', '目擊次數', '物種', '警戒區內目擊', '緯度', '經度', '風速(kn)', '浪高(m)',
     '文件', '照片', '缺件', '規則提醒', '狀態', '批次結案', 'Drive 資料夾']);
   const rows = [];
   shifts.forEach(s => {

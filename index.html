@@ -1102,7 +1102,7 @@ function downloadCsv(name, rows) {
 // ==================== Status ====================
 const STATUS = {
   idle: ['Not started', '未開始', ''], pre: ['Pre-watch', '預觀測中', 'amber'], preDone: ['Pre-watch done', '預觀測完成', 'blue'],
-  work: ['Observing', '實際觀測中', 'green'], paused: ['Paused', '暫停施工中', 'red'], done: ['Completed', '已完成', 'navy']
+  work: ['Observing', '施工期間觀測中', 'green'], paused: ['Paused', '暫停施工中', 'red'], done: ['Completed', '已完成', 'navy']
 };
 function stTag(st) { const s = STATUS[st] || STATUS.idle; return `<span class="tag ${s[2]}">${L(s[0], s[1])}</span>`; }
 function shiftOf(id) { return S.shifts.find(s => s.id === id); }
@@ -2100,7 +2100,7 @@ function renderDashboard() {
       <div class="tl">${seg(sv.pre_start)}${seg(sv.pre_end, pre < settingsNum('pre_watch_min', 30))}${seg(sv.work_start)}${seg(sv.work_end)}</div>
       <dl class="kv">
         <dt>${L('Pre-watch', '預觀測')}</dt><dd>${fmtT(sv.pre_start)} → ${fmtT(sv.pre_end)} ${isNaN(pre) ? '' : `<span class="muted">(${pre} min)</span>`}</dd>
-        <dt>${L('Observation', '實際觀測')}</dt><dd>${fmtT(sv.work_start)} → ${fmtT(sv.work_end)}</dd>
+        <dt>${L('Observation', '施工期間觀測')}</dt><dd>${fmtT(sv.work_start)} → ${fmtT(sv.work_end)}</dd>
         ${(r => r.state === 'none' ? '' : `<dt>${L('Vessel distance', '船距')}</dt><dd>${distLabel(r)}</dd>`)(shipDist(s, sv))}
         <dt>${L('Crew', '人員')}</dt><dd>${esc(Object.keys(crew).map(k => crew[k] && crew[k].name).filter(Boolean).join('、') || '—')}</dd>
         <dt>${L('Position', '位置')}</dt><dd class="mono">${sv.lat ? esc(sv.lat + ', ' + sv.lon) : '—'}${sv.mmsi ? ` · <a href="${vfUrl(sv.mmsi)}" target="_blank" onclick="event.stopPropagation()">VesselFinder ↗</a>` : ''}</dd>
@@ -2116,7 +2116,7 @@ function renderDashboard() {
     <div class="dash-top${DASH.wxWide ? ' wx-wide' : ''}" id="dashTop"><div class="dash-left">${vesselPosSection()}</div><div class="dash-right"><div id="dashWeather"></div></div></div>
     <div class="stat-grid">
       <div class="stat blue"><div class="v">${open.length}</div><div class="l">${L('Open batches', '進行中批次')}</div></div>
-      <div class="stat green"><div class="v">${working}</div><div class="l">${L('Vessels observing', '實際觀測中船舶')}</div></div>
+      <div class="stat green"><div class="v">${working}</div><div class="l">${L('Vessels observing', '施工期間觀測中船舶')}</div></div>
       <div class="stat ${paused ? 'red' : ''}"><div class="v">${paused}</div><div class="l">${L('Vessels paused', '暫停施工中船舶')}</div></div>
       <div class="stat amber"><div class="v">${monthSight.length}</div><div class="l">${L('Sightings this month', '本月目擊次數')}</div></div>
       <div class="stat ${missing.length ? 'red' : ''}"><div class="v">${missing.length}</div><div class="l">${L('Completed but missing uploads', '已完工但缺件')}</div></div>
@@ -2393,7 +2393,7 @@ function renderShift() {
 const ACT_LEFT = () => ({ k: 'left', cls: 'btn-amber', t: '🐬 ' + L('Cetaceans left ' + settingsNum('alert_zone_m', 750) + ' m', '鯨豚已離開 ' + settingsNum('alert_zone_m', 750) + ' m') });
 const ACT_PRE_END = () => L('✓ End pre-watch (no cetaceans)', '✓ 預觀測結束（未發現鯨豚）');
 function inZone(x) { return bool(x.in_alert_zone) || (x.min_distance_m !== '' && x.min_distance_m != null && Number(x.min_distance_m) <= settingsNum('alert_zone_m', 750)); }
-/** 尚未開始實際觀測時，預觀測開始後仍在警戒區內（或之後才離開）的目擊 → 預觀測須重新開始 */
+/** 尚未開始施工期間觀測時，預觀測開始後仍在警戒區內（或之後才離開）的目擊 → 預觀測須重新開始 */
 // 同批次兩艘 MMO 船一起動作：任一船在警戒區的目擊，都算進整批次的預觀測／暫停規則（後端 checks_ 同規則）
 function preRedo(sv) {
   const list = sv.pre_start && !sv.work_start ? S.sightings.filter(x => x.shift_id === sv.shift_id && inZone(x) && (!x.left_time || tms(x.left_time) > tms(sv.pre_start))) : [];
@@ -2422,7 +2422,7 @@ function nextAction(sv, ck) {
       const r = preRedo(sv);
       if (r.away.length) return ACT_LEFT();
       if (r.list.length) return { k: 'pre_redo', cls: 'btn-amber', t: L('↻ Restart pre-watch', '↻ 重新開始預觀測') };
-      return ck.status === 'pre' ? { k: 'pre_end', cls: 'btn-primary', t: ACT_PRE_END() } : { k: 'work_start', cls: 'btn-green', t: L('▶ Start observation', '▶ 開始實際觀測') };
+      return ck.status === 'pre' ? { k: 'pre_end', cls: 'btn-primary', t: ACT_PRE_END() } : { k: 'work_start', cls: 'btn-green', t: L('▶ Start observation', '▶ 開始施工期間觀測') };
     }
     case 'work': return { k: 'pause', cls: 'btn-danger', t: L('⏸ Pause work', '⏸ 暫停施工') };
     case 'paused': {
@@ -2477,19 +2477,44 @@ function svPanel(s, sv, ed) {
       <input type="datetime-local" value="${esc(p[f] || '')}" ${ed && !(f === 'end' && !p.end && !step) ? '' : 'disabled'} onchange="manualPause(this,'${p.id}','${f}')">
       ${ed ? `<div class="toolbar">${step ? `<button class="btn btn-sm w" onclick="doNext('${sv.id}','${step}')">${L('Now', '現在')}</button>` : ''}${rowBtns('pause', p.id, f, p[f], L(en, zh))}</div>` : ''}</div>`;
   const START = L('Start', '開始'), END = L('End', '結束');
-  const pauseRows = () => ps.slice().sort((a, b) => tms(a.start) - tms(b.start)).map((p, i) => {
-    const st = pauseState(p), step = p.end ? '' : pauseStep(p), n = ps.length > 1 ? ' ' + (i + 1) : '';
-    const ended = p.end && sv.work_end && tms(p.end) >= tms(sv.work_end);
-    const showPre = (st.need && !ended) || p.pre_start || p.pre_end;
-    const why = st.zs.length ? L('Cetaceans in alert zone', '鯨豚進入警戒區') : L('Paused over ' + st.limit + ' min', '暫停超過 ' + st.limit + ' 分鐘');
-    return tPair(L('Pause / resume', '暫停／回復施工') + n,
-        pCell(p, 'start', L('Pause', '暫停'), 'Work paused' + n, '暫停施工' + n, ''),
-        pCell(p, 'end', L('Resume', '回復'), 'Work resumed' + n, '回復施工' + n, step === 'resume' ? step : '')) +
-      (showPre ? tPair(L('New pre-watch', '重新預觀測') + n,
-        pCell(p, 'pre_start', START, 'New pre-watch start', '重新預觀測開始', step === 'rp_start' ? step : ''),
-        pCell(p, 'pre_end', END, 'New pre-watch end', '重新預觀測結束', step === 'rp_end' ? step : ''), why) : '');
-  }).join('');
+  // 作業時間照時間先後一段一段排：預觀測 → 施工期間觀測 →（每次暫停）暫停施工 →（需要時）重新預觀測 → 施工期間觀測 …
+  // 相鄰兩段共用同一個時間欄位（例：觀測結束＝暫停開始），改一邊另一邊跟著變
+  const durTxt = (a, b) => a && b && tms(b) >= tms(a) ? fmtDur(mins(a, b)) : '';
+  const seg = (label, a, b, from, to, extra) => tPair(label, a, b, [durTxt(from, to), extra].filter(Boolean).join(' · '));
+  const OBS = L('Observation during works', '施工期間觀測');
+  const timeline = () => {
+    const sp = ps.slice().sort((a, b) => tms(a.start) - tms(b.start));
+    let out = seg(L('Pre-watch', '預觀測'), tCell('pre_start', START, 'Pre-watch start', '預觀測開始'), tCell('pre_end', END, 'Pre-watch end', '預觀測結束'), sv.pre_start, sv.pre_end);
+    const obsEnd = i => sp[i] ? pCell(sp[i], 'start', END, 'Work paused' + (sp.length > 1 ? ' ' + (i + 1) : ''), '暫停施工' + (sp.length > 1 ? ' ' + (i + 1) : ''), '')
+      : tCell('work_end', END, 'Observation end', '施工期間觀測結束');
+    const obsTo = i => sp[i] ? sp[i].start : sv.work_end;
+    out += seg(OBS, tCell('work_start', START, 'Observation start', '施工期間觀測開始'), obsEnd(0), sv.work_start, obsTo(0));
+    let closed = false;   // 最後一次暫停一路停到施工期間觀測結束 → 後面沒有觀測段
+    sp.forEach((p, i) => {
+      const st = pauseState(p), step = p.end ? '' : pauseStep(p), n = sp.length > 1 ? ' ' + (i + 1) : '';
+      const ended = p.end && sv.work_end && tms(p.end) >= tms(sv.work_end);
+      const showPre = (st.need && !ended) || p.pre_start || p.pre_end;
+      const why = st.zs.length ? L('Cetaceans in alert zone', '鯨豚進入警戒區') : L('Paused over ' + st.limit + ' min', '暫停超過 ' + st.limit + ' 分鐘');
+      const reason = p.reason ? esc(biName(p.reason)) + (p.sighting_id ? ' 🐬' : '') : '';
+      const resume = pCell(p, 'end', START, 'Work resumed' + n, '回復施工' + n, step === 'resume' ? step : '');
+      out += seg('⏸ ' + L('Pause', '暫停施工') + n, pCell(p, 'start', START, 'Work paused' + n, '暫停施工' + n, ''),
+        showPre ? pCell(p, 'pre_start', END, 'New pre-watch start' + n, '重新預觀測開始' + n, '')
+          : ended ? pCell(p, 'end', END, 'Work resumed' + n, '暫停施工結束' + n, '') : resume,
+        p.start, showPre ? p.pre_start : p.end, reason);
+      if (showPre) {
+        out += seg('↻ ' + L('New pre-watch', '重新預觀測') + n, pCell(p, 'pre_start', START, 'New pre-watch start' + n, '重新預觀測開始' + n, step === 'rp_start' ? step : ''),
+          pCell(p, 'pre_end', END, 'New pre-watch end' + n, '重新預觀測結束' + n, step === 'rp_end' ? step : ''), p.pre_start, p.pre_end, why);
+        if (p.pre_end && p.end && mins(p.pre_end, p.end) > 0)
+          out += `<div class="small muted" style="padding:2px 0 4px 128px">${L('Waiting to resume ', '等待回復 ')}${fmtDur(mins(p.pre_end, p.end))}</div>`;
+      }
+      if (ended) { closed = true; return; }
+      out += seg(OBS, showPre ? resume : pCell(p, 'end', START, 'Work resumed' + n, '回復施工' + n, step === 'resume' ? step : ''), obsEnd(i + 1), p.end, obsTo(i + 1));
+    });
+    if (closed) out += tPair(L('Observation end', '施工期間觀測結束'), tCell('work_end', END, 'Observation end', '施工期間觀測結束'), '');
+    return out;
+  };
   const pre = mins(sv.pre_start, sv.pre_end), work = mins(sv.work_start, sv.work_end);
+  const pauseTot = ps.reduce((m, p) => m + (p.start ? Math.max(0, mins(p.start, p.end || sv.work_end || nowLocal())) : 0), 0);
   const wx = json(sv.weather, null);
   const site = sites().find(x => x.name === s.site);
   return `
@@ -2497,17 +2522,15 @@ function svPanel(s, sv, ed) {
   <div class="section">
     ${ed && na ? `<div class="next-box"><button class="btn btn-lg ${na.cls} w${na.k === 'pause' ? ' nb-btn' : ''}" onclick="doNext('${sv.id}','${na.k}')">${na.k === 'pause'
         ? `<span>${na.t}</span><small>${L('Cetaceans sighted, or the work vessel announces a pause', '目擊鯨豚，或施工船宣布暫停施工')}</small>` : na.t}</button>
-      ${ck.status === 'work' || ck.status === 'paused' ? `<button class="btn btn-lg w nb-btn" onclick="doNext('${sv.id}','work_end')"><span>■ ${L('End observation', '結束實際觀測')}</span>
+      ${ck.status === 'work' || ck.status === 'paused' ? `<button class="btn btn-lg w nb-btn" onclick="doNext('${sv.id}','work_end')"><span>■ ${L('End observation', '結束施工期間觀測')}</span>
         <small>${L('The work vessel confirms work has stopped', '施工船確認停工')}</small></button>` : ''}
       <div><div class="timer" id="timer" data-k="${na.k}"></div><div class="small muted" id="timerHint"></div></div>
       ${ck.status === 'work' || ck.status === 'paused' || ck.status === 'preDone' || ck.status === 'pre' ? `<button class="btn w" style="margin-left:auto" onclick="sightingModal('${sv.id}')">🐬 ${L('Record sighting', '登錄目擊')}</button>` : ''}</div>` :
       `<div class="next-box"><div><div class="timer" id="timer" data-k="${na ? na.k : ''}"></div><div class="small muted" id="timerHint"></div></div></div>`}
     <div class="section-header"><h3>⏱ ${L('Operation times', '作業時間')}</h3>
-      <span class="small muted">${L('Pre-watch', '預觀測')} ${isNaN(pre) ? '—' : `<b style="color:${pre < preMin ? 'var(--danger)' : 'var(--green-dark)'}">${pre} min</b>`} / ${preMin} · ${L('Observation', '實際觀測')} <b>${fmtDur(work)}</b></span></div>
+      <span class="small muted">${L('Pre-watch', '預觀測')} ${isNaN(pre) ? '—' : `<b style="color:${pre < preMin ? 'var(--danger)' : 'var(--green-dark)'}">${pre} min</b>`} / ${preMin} · ${L('Observation', '施工期間觀測')} <b>${isNaN(work) ? '—' : fmtDur(work - pauseTot)}</b>${pauseTot ? ` · ${L('Paused', '暫停')} <b>${fmtDur(pauseTot)}</b>` : ''}</span></div>
     <div class="section-body" style="padding-top:6px;padding-bottom:6px">
-      ${tPair(L('Pre-watch', '預觀測'), tCell('pre_start', START, 'Pre-watch start', '預觀測開始'), tCell('pre_end', END, 'Pre-watch end', '預觀測結束'))}
-      ${tPair(L('Observation', '實際觀測'), tCell('work_start', START, 'Observation start', '實際觀測開始'), tCell('work_end', END, 'Observation end', '實際觀測結束'))}
-      ${pauseRows()}
+      ${timeline()}
     </div>
   </div>
 
@@ -2595,7 +2618,7 @@ function tick() {
     countdown(sv.pre_start, ['Pre-watch', '預觀測']);
   } else if (st === 'work') {
     el.textContent = hms(since(sv.work_start)); el.style.color = 'var(--green-dark)';
-    hint.textContent = L('Observing since ', '實際觀測中，開始於 ') + fmtT(sv.work_start);
+    hint.textContent = L('Observing since ', '施工期間觀測中，開始於 ') + fmtT(sv.work_start);
   } else if (st === 'paused') {
     const p = S.pauses.find(x => x.sv_id === sv.id && !x.end);
     const pst = p ? pauseState(p) : null, step = p ? pauseStep(p) : 'resume';
@@ -2620,14 +2643,14 @@ function tick() {
 // 作業時間、備註都先存本機（lmut），按「儲存」才上傳；軌跡圖、天氣在上傳後才做（afterUpload）
 function saveSv(id, patch) { return lmut('sv.save', Object.assign({ id }, patch)); }
 function savePause(id, field, value) { return lmut('pause.save', { id, [field]: value }); }
-// 手動填時間的防呆：依作業順序（預觀測 → 實際觀測 → 各次暫停施工／重新預觀測／回復施工 → 實際觀測結束），後面的時間不能早於前面；預觀測不滿 N 分鐘要確認
+// 手動填時間的防呆：依作業順序（預觀測 → 施工期間觀測 → 各次暫停施工／重新預觀測／回復施工 → 施工期間觀測結束），後面的時間不能早於前面；預觀測不滿 N 分鐘要確認
 function timeSeq(sv, svPatch, pp) {
   const v = Object.assign({}, sv, svPatch || {}), chS = svPatch || {}, chP = pp || {};
   let ps = S.pauses.filter(p => p.sv_id === sv.id && (!pp || !pp.id || p.id !== pp.id)).map(p => ({ p, ch: {} }));
   if (pp) ps.push({ p: Object.assign({}, pp.id ? S.pauses.find(x => x.id === pp.id) : {}, pp), ch: chP });
   ps = ps.filter(x => x.p.start).sort((a, b) => a.p.start.localeCompare(b.p.start));
   const seq = [[v.pre_start, L('Pre-watch start', '預觀測開始'), 'pre_start' in chS], [v.pre_end, L('Pre-watch end', '預觀測結束'), 'pre_end' in chS],
-    [v.work_start, L('Observation start', '實際觀測開始'), 'work_start' in chS]];
+    [v.work_start, L('Observation start', '施工期間觀測開始'), 'work_start' in chS]];
   const pre = [[v.pre_start, v.pre_end, 'pre_start' in chS || 'pre_end' in chS, L('Pre-watch', '預觀測')]];
   ps.forEach((x, i) => {
     const n = ps.length > 1 ? ' ' + (i + 1) : '', p = x.p, c = x.ch;
@@ -2635,7 +2658,7 @@ function timeSeq(sv, svPatch, pp) {
       [p.pre_end, L('New pre-watch end', '重新預觀測結束') + n, 'pre_end' in c], [p.end, L('Work resumed', '回復施工') + n, 'end' in c]);
     pre.push([p.pre_start, p.pre_end, 'pre_start' in c || 'pre_end' in c, L('New pre-watch', '重新預觀測') + n]);
   });
-  seq.push([v.work_end, L('Observation end', '實際觀測結束'), 'work_end' in chS]);
+  seq.push([v.work_end, L('Observation end', '施工期間觀測結束'), 'work_end' in chS]);
   return { seq: seq.filter(x => x[0]), pre };
 }
 async function timeOk(sv, svPatch, pp) {
@@ -2731,13 +2754,13 @@ async function doNext(svId, k) {
   }
   const peerOk = { pre_start: stIn('idle'), pre_end: stIn('pre'), work_start: stIn('preDone'), work_end: stIn('work', 'paused') }[k];
   const peers = peerOk ? peerSvs(svId, peerOk) : [];
-  if (k === 'work_end' && !(await confirmBox(L('End the observation for this vessel now?', '確定此船現在結束實際觀測？') +
-    (peers.length ? '<br>' + L('Also ends: ', '同批次一併結束：') + esc(peers.map(x => x.vessel_name).join('、')) : ''), L('End observation', '結束實際觀測')))) return;
+  if (k === 'work_end' && !(await confirmBox(L('End the observation for this vessel now?', '確定此船現在結束施工期間觀測？') +
+    (peers.length ? '<br>' + L('Also ends: ', '同批次一併結束：') + esc(peers.map(x => x.vessel_name).join('、')) : ''), L('End observation', '結束施工期間觀測')))) return;
   const t = nowLocal(), endPause = id => { const p = openPauseOf(id); if (p) qOp('pause.save', { id: p.id, end: t }); };
   const patch = { id: svId }; patch[k] = t;
   const also = await syncPeers(peers, x => { if (k === 'work_end') endPause(x.id); qOp('sv.save', { id: x.id, [k]: t }); });
   if (k === 'work_end') endPause(svId);
-  return lmut('sv.save', patch, { pre_start: L('Pre-watch started', '預觀測開始'), pre_end: L('Pre-watch ended', '預觀測結束'), work_start: L('Observation started', '開始實際觀測'), work_end: L('Observation ended', '實際觀測結束') }[k] + also);
+  return lmut('sv.save', patch, { pre_start: L('Pre-watch started', '預觀測開始'), pre_end: L('Pre-watch ended', '預觀測結束'), work_start: L('Observation started', '開始施工期間觀測'), work_end: L('Observation ended', '施工期間觀測結束') }[k] + also);
 }
 // 結案（只有 admin／NMDC 環保人員）：先把這台裝置還沒同步的送上去，再列出各船缺的文件／照片
 async function closeShift(id) {
@@ -2861,7 +2884,7 @@ function pauseModal(svId, id, resume, live) {
       let also = '';
       // 先存本機：目擊先記一筆（本機新 id），暫停施工直接連到它
       if (rec.sighting) { rec.sighting_id = qOp('sighting.save', rec.sighting); delete rec.sighting; }
-      // 新增：施工中的船一起暫停；事後補登（已有回復時間）的，已開始實際觀測的船也一起補，同一開始時間已有暫停的就不重複
+      // 新增：施工中的船一起暫停；事後補登（已有回復時間）的，已開始施工期間觀測的船也一起補，同一開始時間已有暫停的就不重複
       if (!p) also = await syncPeers(peerSvs(svId, x => !S.pauses.some(q => q.sv_id === x.id && q.start === rec.start) && (x.checks.status === 'work' || (!!rec.end && !!x.work_start))),
         x => qOp('pause.save', { sv_id: x.id, start: rec.start, end: rec.end, reason: rec.reason, pre_start: rec.pre_start, pre_end: rec.pre_end, remark: rec.remark }));
       else if (resume && rec.end) also = await syncPeers(peerSvs(svId, x => openPauseOf(x.id)), x => { const o = openPauseOf(x.id);
@@ -3008,7 +3031,7 @@ function round1(v) { return v === undefined || v === null || isNaN(v) ? undefine
 
 // ==================== Uploads ====================
 function itemsActive() { return S.items.filter(i => bool(i.active)).sort((a, b) => Number(a.sort) - Number(b.sort)); }
-// 照片每 12 小時時段（00–12、12–24）各一組；同批次各船時段同步：最早預觀測開始到最晚實際觀測結束，有船進行中算到現在；後端 shiftSlots_ 同規則
+// 照片每 12 小時時段（00–12、12–24）各一組；同批次各船時段同步：最早預觀測開始到最晚施工期間觀測結束，有船進行中算到現在；後端 shiftSlots_ 同規則
 function svSlots(sv) {
   if (!sv.pre_start) return [];
   const sib = S.svs.filter(x => x.shift_id === sv.shift_id && x.pre_start);
@@ -3056,7 +3079,7 @@ function uploadGrid(sv, ed) {
       <div class="files" style="margin-top:6px">${noSlot.map(f => `<div class="file">🖼<a onclick="viewFile('${f.id}')" title="${esc(f.name)}">${esc(f.name)}</a>${ed ? `<button class="btn btn-sm w" style="padding:1px 6px" onclick="delFile('${f.id}')">×</button>` : ''}</div>`).join('')}</div></div>` : '') +
     head('🗺', L('Track images (construction vessel + all MMO vessels; whole batch or a chosen period)', '軌跡圖（施工船＋所有 MMO 船；整批次或自選時段，可產生多張）')) +
     `<div class="files" style="margin-bottom:8px">${trk.map(f => `<div class="file">🖼<a onclick="viewFile('${f.id}')" title="${esc(f.name)}">${esc(f.name)}</a><span class="muted">${fmtSize(f.size)}</span>${ed ? `<button class="btn btn-sm w" style="padding:1px 6px" onclick="delFile('${f.id}')">×</button>` : ''}</div>`).join('')}</div>
-    ${!trk.length && !allEnded ? `<div class="small muted">${L('Available once every MMO vessel in this batch has ended the observation (press “Create track image”).', '本批次所有 MMO 船都結束實際觀測後，可按「產生軌跡圖」產生。')}</div>` : ''}
+    ${!trk.length && !allEnded ? `<div class="small muted">${L('Available once every MMO vessel in this batch has ended the observation (press “Create track image”).', '本批次所有 MMO 船都結束施工期間觀測後，可按「產生軌跡圖」產生。')}</div>` : ''}
     ${ed && allEnded ? `<button class="btn btn-sm w" onclick="trackImage('${sv.id}')">🗺 ${trk.length ? L('Create another track image', '再產生一張軌跡圖') : L('Create track image', '產生軌跡圖')}</button>` : ''}`;
 }
 function fmtSize(n) { n = Number(n) || 0; return n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
@@ -3349,7 +3372,7 @@ function renderTracks() {
         : `<div class="empty">${L('No track sessions yet — start one from the Dashboard.', '還沒有軌跡記錄，請在儀表板按「開始記錄軌跡」。')}</div>`}</div>`;
   if (TQ.data) tqRender();
 }
-// 軌跡記錄綁定的批次：該船在批次中（MMO 船或施工船），且記錄時間和批次時段（最早預觀測開始～最晚實際觀測結束，未結束算到現在）重疊
+// 軌跡記錄綁定的批次：該船在批次中（MMO 船或施工船），且記錄時間和批次時段（最早預觀測開始～最晚施工期間觀測結束，未結束算到現在）重疊
 function tqBound(t) {
   const a = t.start.slice(0, 16), b = (t.end || '9999').slice(0, 16);
   return S.shifts.filter(s => {
@@ -3377,7 +3400,7 @@ function tqRead() {
   TQ.ids = Array.from(document.querySelectorAll('.tqV:checked')).map(x => x.value);
   TQ.from = $('tqFrom').value; TQ.to = $('tqTo').value;
 }
-// 選批次：帶入該批次的 MMO 船＋施工船，時段＝最早預觀測開始到最晚實際觀測結束（還沒結束算到現在）
+// 選批次：帶入該批次的 MMO 船＋施工船，時段＝最早預觀測開始到最晚施工期間觀測結束（還沒結束算到現在）
 function tqBatch(id) {
   TQ.batch = id;
   if (!id) return;
@@ -3616,7 +3639,7 @@ function tqLand(pts) {
   const f = 1 + Math.min(0.25, 3 / 111 / Math.sqrt(bd || 1e-6));   // 再往內陸約 3 km（最多多 25%）
   return [c[0] + best[0] * f, c[1] + best[1] / k * f];
 }
-// 軌跡圖存進批次資料夾的「軌跡」：施工船＋本批次所有 MMO 船，預設整批次（最早預觀測開始到最晚實際觀測結束），可選其中一段，一個時段一張
+// 軌跡圖存進批次資料夾的「軌跡」：施工船＋本批次所有 MMO 船，預設整批次（最早預觀測開始到最晚施工期間觀測結束），可選其中一段，一個時段一張
 // 浚挖船滿艙會開到約 500 m 外 dumping：施工船離主要作業位置（中位數）超過 DUMP_M 的點標成異常，確認後排除（原始資料不刪，排除清單記在批次 trk_excl）
 const DUMP_M = 300;
 const trkKey = p => p.vessel_id + '|' + p.time;
@@ -3647,7 +3670,7 @@ function trkPick(pos, from, to, excl) {
 async function trackImage(svId) {
   const b = trkBatch(svId);
   if (!b || !L_) return;
-  if (!b.ended) return toast(L('Every MMO vessel in this batch must end the observation first', '本批次所有 MMO 船都結束實際觀測後才能產生'), 'error');
+  if (!b.ended) return toast(L('Every MMO vessel in this batch must end the observation first', '本批次所有 MMO 船都結束施工期間觀測後才能產生'), 'error');
   return trkDialog(b);
 }
 // 選時段＋確認異常點：地圖上點一下船位就切換排除／恢復
@@ -3783,7 +3806,7 @@ ${g.pts.map(p => '<gx:coord>' + p.lon + ' ' + p.lat + ' 0</gx:coord>').join('\n'
 // ==================== Summary page ====================
 function summaryRows() {
   const slots = lines(S.settings.crew_slots);
-  const head = ['日期', '批次', '工區', '工作範疇', '施工船', 'MMO 船'].concat(slots).concat(['預觀測開始', '預觀測結束', '預觀測(分)', '實際觀測開始', '實際觀測結束', '實際觀測時長(分)', '暫停施工次數', '目擊次數', '文件', '照片', '缺件', '規則提醒', '狀態']);
+  const head = ['日期', '批次', '工區', '工作範疇', '施工船', 'MMO 船'].concat(slots).concat(['預觀測開始', '預觀測結束', '預觀測(分)', '施工期間觀測開始', '施工期間觀測結束', '施工期間觀測時長(分)', '暫停施工次數', '目擊次數', '文件', '照片', '缺件', '規則提醒', '狀態']);
   const rows = [];
   S.shifts.slice().sort((a, b) => (b.date + String(b.shift_no).padStart(6, '0')).localeCompare(a.date + String(a.shift_no).padStart(6, '0'))).forEach(s => svsOf(s.id).forEach(sv => {
     const crew = json(sv.crew, {}), ck = sv.checks, n = v => isNaN(v) ? '' : v;
@@ -3796,7 +3819,7 @@ function summaryRows() {
 }
 /** 總表欄寬分類：數字欄窄而置中、日期時間兩行、長文字可換行 */
 function sumCol(h) {
-  if (/^(批次|預觀測\(分\)|實際觀測時長\(分\)|暫停施工次數|目擊次數|文件|照片)$/.test(h)) return 'c-num';
+  if (/^(批次|預觀測\(分\)|施工期間觀測時長\(分\)|暫停施工次數|目擊次數|文件|照片)$/.test(h)) return 'c-num';
   if (/(開始|結束)$/.test(h)) return 'c-dt';
   if (h === '工作範疇') return 'c-txt';
   if (h === '規則提醒') return 'c-long';
@@ -3898,7 +3921,7 @@ function dprBlank(prev, env, v, date) {
 function dprConsEnd(c) { const s = dprNum(c.start), u = dprNum(c.used); if (s !== null && u !== null) c.end = String(r3(s + (dprNum(c.bunk) || 0) - u)); }
 
 // ---- 從施工批次帶入 ----
-/** 這艘船當天的批次觀測時段（預觀測開始 → 實際觀測結束；跨日的截在當天） */
+/** 這艘船當天的批次觀測時段（預觀測開始 → 施工期間觀測結束；跨日的截在當天） */
 function dprBatchSegs(vid, date) {
   const t0 = tms(date + 'T00:00'), t1 = t0 + 864e5, now = tms(nowLocal());
   return S.svs.filter(sv => sv.vessel_id === vid && sv.pre_start).map(sv => {
