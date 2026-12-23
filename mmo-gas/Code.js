@@ -10,7 +10,7 @@
 // 角色：admin（全部，固定）＋後台自訂角色（Roles 表，勾選 PERMS 裡的功能）；預設 mmo（填報批次）、viewer（唯讀共用帳號）
 // ============================================================
 
-const VERSION = '1.13.0';
+const VERSION = '1.13.1';
 // 自動編號的批次從 10 號開始（1–9 號是年初作業，之後手動補登）
 const FIRST_AUTO_SHIFT_NO = 10;
 const ROOT_FOLDER_ID = '1uVkbv4tndRVERhrHmHUzaTvPlHaFV4em';
@@ -972,6 +972,12 @@ function shiftSlots_(sv, svs) {
   const to = sib.some(x => !x.work_end) ? '' : sib.reduce((m, x) => x.work_end > m ? x.work_end : m, '');
   return slotsOf_(from, to);
 }
+/** 整個 12 小時時段都在這艘船的暫停施工內（暫停開始 → 重新預觀測開始或回復施工）→ 這段免傳照片。前端 slotPaused 同規則 */
+function slotPaused_(k, ps) {
+  const abs = t => Date.UTC(Number(t.slice(0, 4)), Number(t.slice(5, 7)) - 1, Number(t.slice(8, 10)), Number(t.slice(11, 13)), Number(t.slice(14, 16)));
+  const a = Date.UTC(Number(k.slice(0, 4)), Number(k.slice(5, 7)) - 1, Number(k.slice(8, 10)), Number(k.slice(11, 13))), b = a + 12 * 3600000;
+  return ps.some(p => { const e = p.pre_start || p.end; return p.start && e && abs(p.start) <= a && abs(e) >= b; });
+}
 function slotLabel_(k) { return k.slice(5, 10) + ' ' + k.slice(11, 13) + ':00–' + (k.slice(11, 13) === '00' ? '12' : '24') + ':00'; }
 function slotLabelZh_(k) { return Number(k.slice(5, 7)) + '月' + Number(k.slice(8, 10)) + '日 ' + k.slice(11, 13) + '時~' + (k.slice(11, 13) === '00' ? '12' : '24') + '時'; }
 function slotFolder_(k) { return k.slice(5, 10) + '_' + k.slice(11, 13) + '-' + (k.slice(11, 13) === '00' ? '12' : '24'); }
@@ -1049,7 +1055,7 @@ function checks_(sv, pauses, sightings, files, items, st, pos, svs, shiftNo) {
   const hasSighting = ss.length > 0, hasPause = ps.length > 0, hasPam = crewHasPam_(sv.crew);
   const na = parseJson_(sv.na_items, []);   // 上傳格勾「不需提供」：文件存 item_id，照片存 item_id|時段
   const missing = [];
-  const cnt = { doc: [0, 0], photo: [0, 0] }, slots = shiftSlots_(sv, svs || [sv]);
+  const cnt = { doc: [0, 0], photo: [0, 0] }, slots = shiftSlots_(sv, svs || [sv]).filter(t => !slotPaused_(t, ps));
   items.filter(i => bool_(i.active) && bool_(i.required)).forEach(i => {
     if (i.cond === 'sighting' && !hasSighting) return;
     if (i.cond === 'pause' && !hasPause) return;
