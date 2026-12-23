@@ -333,6 +333,10 @@ textarea{resize:vertical;min-height:64px}
 /* toasts / loading */
 .pend-bar{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:1090;display:flex;align-items:center;gap:14px;background:#fff8e1;border:1px solid #f0c36d;border-left:5px solid var(--warn);border-radius:var(--radius);box-shadow:var(--shadow);padding:10px 14px;width:max-content;max-width:calc(100% - 32px);font-size:13px}
 .pend-bar .btn{flex-shrink:0}
+.up-bar{position:fixed;right:16px;bottom:16px;z-index:1090;background:#fff;border:1px solid var(--border);border-left:5px solid var(--info,#2b6cb0);border-radius:var(--radius);box-shadow:var(--shadow);padding:10px 14px;width:300px;max-width:calc(100% - 32px);font-size:13px}
+.up-prog{height:5px;background:var(--border);border-radius:3px;margin-top:6px;overflow:hidden}
+.up-prog i{display:block;height:100%;background:var(--green-dark,#2f855a);transition:width .3s}
+body.has-pend .up-bar{bottom:84px}
 body.has-pend #content{padding-bottom:96px}
 .dt24{display:flex;gap:6px;align-items:center;min-width:0}
 .dt24 input[type=date]{flex:0 1 160px;width:160px;min-width:0}
@@ -3071,7 +3075,7 @@ function uploadGrid(sv, ed) {
   const list = itemsActive().concat(S.items.filter(i => !bool(i.active) && S.files.some(f => f.sv_id === sv.id && f.item_id === i.id)));
   const card = (i, slot) => {
     const kind = i.kind === 'photo' ? 'photo' : 'doc';
-    const fs = S.files.filter(f => f.sv_id === sv.id && f.item_id === i.id && (!slot || f.slot === slot));
+    const fs = S.files.filter(f => f.sv_id === sv.id && f.item_id === i.id && (!slot || f.slot === slot)), q = upQueued(sv.id, i.id, slot);
     const want = bool(i.required) && (i.cond !== 'sighting' || hasS) && (i.cond !== 'pause' || hasP) && (i.cond !== 'pam' || hasPam) && !pamLogExempt(i, sv);
     const key = slot ? i.id + '|' + slot : i.id, isNa = na.indexOf(key) >= 0, needed = want && !isNa;
     const cond = i.cond === 'sighting' ? L('if sighting', '有目擊時') : i.cond === 'pause' ? L('if paused', '有暫停施工時') : i.cond === 'pam' ? L('if a PAMO is on board', '船上有 PAMO 時') : '';
@@ -3079,7 +3083,7 @@ function uploadGrid(sv, ed) {
     return `<div class="item ${fs.length ? 'ok' : isNa ? 'na' : (needed ? 'miss' : '')}">
         <div class="item-h"><div><b>${esc(nm)}</b><div class="small muted">${isNa ? L('Not provided (ticked)', '不需提供（已勾選）') : needed ? L('Required', '必傳') : (bool(i.required) ? L('Not needed', '免傳') : L('Optional', '選填'))}${cond ? ' · ' + cond : ''}${kind === 'photo' ? ' · ' + L('multiple allowed', '可多張') : ''}</div>
           ${i.note ? `<div class="small" style="margin-top:2px;white-space:pre-line">${esc(i.note)}</div>` : ''}</div>
-          ${fs.length ? `<span class="tag green">✓ ${fs.length}</span>` : isNa ? `<span class="tag">${L('N/A', '免提供')}</span>` : (needed ? `<span class="tag amber">${L('Missing', '缺')}</span>` : '')}</div>
+          ${q ? `<span class="tag amber">⏳ ${q}</span>` : ''}${fs.length ? `<span class="tag green">✓ ${fs.length}</span>` : q ? '' : isNa ? `<span class="tag">${L('N/A', '免提供')}</span>` : (needed ? `<span class="tag amber">${L('Missing', '缺')}</span>` : '')}</div>
         ${kind === 'photo' ? `<div class="thumbs">${fs.map(f => `<div class="thumb" onclick="viewFile('${f.id}')" title="${esc(f.name)}">${THUMBS[f.id] ? `<img src="${THUMBS[f.id]}">` : '📷'}
             ${ed ? `<button class="x w" onclick="event.stopPropagation();delFile('${f.id}')">×</button>` : ''}</div>`).join('')}</div>`
           : `<div class="files">${fs.map(f => `<div class="file">${f.mime.indexOf('pdf') >= 0 ? '📕' : f.mime.indexOf('image') === 0 ? '🖼' : '📄'}<a onclick="viewFile('${f.id}')" title="${esc(f.name)}">${esc(f.name)}</a>
@@ -3128,44 +3132,70 @@ function scaleTo(img, max, q) {
   c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
   return c.toDataURL('image/jpeg', q);
 }
-async function uploadFiles(svId, itemId, input, slot) {
+// 背景上傳佇列：選完檔案就回到畫面，可以繼續選下一格；一次傳一個，右下角顯示進度
+const UPQ = { list: [], busy: false, done: 0, fail: 0, total: 0, pct: 0 };
+function uploadFiles(svId, itemId, input, slot) {
   const files = Array.from(input.files || []);
   input.value = '';
   if (!files.length) return;
-  const item = S.items.find(i => i.id === itemId);
-  let ok = 0;
-  for (let n = 0; n < files.length; n++) {
-    const f = files[n];
-    const msg = L(`Uploading ${n + 1}/${files.length}: `, `上傳中 ${n + 1}/${files.length}：`) + f.name;
-    showLoading(msg);
-    try {
-      let name = f.name, mime = f.type || 'application/octet-stream', thumb = '';
-      const isImg = /^image\/(jpeg|png|webp|heic|heif)/.test(mime) || (/^image\//.test(mime) && item.kind === 'photo');
-      // 大檔（如掃描 PDF）分段上傳，不限大小；圖片會先縮圖所以照舊一次上傳
-      if (!isImg && f.size > CHUNK_UPLOAD) {
-        await uploadChunked('file.chunk', f, { sv_id: svId, item_id: itemId, slot }, msg);
-        ok++;
-        continue;
-      }
-      let dataUrl = await readAsDataURL(f);
-      if (isImg) {
-        try {
-          const img = await loadImg(dataUrl);
-          if (item.kind === 'photo' || f.size > 3 * 1024 * 1024) { dataUrl = scaleTo(img, 2400, 0.85); mime = 'image/jpeg'; name = name.replace(/\.\w+$/, '') + '.jpg'; }
-          thumb = scaleTo(img, 240, 0.6);
-        } catch (e) { /* 瀏覽器無法解碼（如 HEIC）就原檔上傳 */ }
-      }
-      const data = dataUrl.slice(dataUrl.indexOf(',') + 1);
-      if (data.length * 0.75 > MAX_UPLOAD) throw new Error(f.name + L(' is larger than 20 MB', ' 超過 20 MB'));
-      const rec = await api('file.upload', { sv_id: svId, item_id: itemId, slot, file: { name, mime, data }, thumb });
-      THUMBS[rec.id] = thumb;
-      ok++;
-    } catch (e) { toast(e.message, 'error'); }
-  }
-  hideLoading();
-  try { S = await api('data.load'); LAST_REV = S.rev; } catch (e) {}
-  if (ok) toast(L(`${ok} file(s) uploaded`, `已上傳 ${ok} 個檔案`));
+  files.forEach(file => UPQ.list.push({ svId, itemId, slot: slot || '', file }));
+  UPQ.total += files.length;
+  upBar(); softRender(); upRun();
+}
+function upQueued(svId, itemId, slot) { return UPQ.list.filter(j => j.svId === svId && j.itemId === itemId && j.slot === (slot || '')).length; }
+/** 背景更新畫面：有開視窗或正在打字就先不重畫，免得打斷 */
+function softRender() {
+  const a = document.activeElement;
+  if ($('modals').children.length || (a && (/TEXTAREA|SELECT/.test(a.tagName) || (a.tagName === 'INPUT' && !/file|checkbox|radio|button/.test(a.type))))) return;
   render();
+}
+function upBar() {
+  let el = $('upBar');
+  if (!UPQ.list.length) { if (el) el.remove(); return; }
+  if (!el) { el = document.createElement('div'); el.id = 'upBar'; el.className = 'up-bar'; document.body.appendChild(el); }
+  const j = UPQ.list[0], n = UPQ.done + UPQ.fail + 1;
+  el.innerHTML = `<div><b>⬆ ${L(`Uploading in background ${n}/${UPQ.total}`, `背景上傳中 ${n}/${UPQ.total}`)}</b>${UPQ.fail ? ` <span style="color:var(--danger)">（${L('failed', '失敗')} ${UPQ.fail}）</span>` : ''}
+    <div class="small muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(j.file.name)}${UPQ.pct ? ` · ${UPQ.pct}%` : ''}</div>
+    <div class="up-prog"><i style="width:${Math.round(((UPQ.done + UPQ.fail + UPQ.pct / 100) / UPQ.total) * 100)}%"></i></div></div>`;
+}
+async function upRun() {
+  if (UPQ.busy) return;
+  UPQ.busy = true;
+  while (UPQ.list.length) {
+    const j = UPQ.list[0];
+    UPQ.pct = 0; upBar();
+    try {
+      const rec = await upOne(j);
+      if (rec && rec.id && !S.files.some(f => f.id === rec.id)) { const c = Object.assign({}, rec); delete c.thumb; S.files.push(c); }
+      UPQ.done++;
+    } catch (e) { UPQ.fail++; toast(j.file.name + '：' + e.message, 'error'); }
+    UPQ.list.shift(); softRender(); upBar();
+  }
+  const ok = UPQ.done;
+  Object.assign(UPQ, { busy: false, done: 0, fail: 0, total: 0, pct: 0 });
+  try { S = applyPending(await api('data.load')); LAST_REV = S.rev; } catch (e) {}   // 重算缺件；還沒同步的作業時間等變更疊回去
+  if (ok) toast(L(`${ok} file(s) uploaded`, `已上傳 ${ok} 個檔案`));
+  softRender();
+}
+async function upOne(j) {
+  const f = j.file, item = S.items.find(i => i.id === j.itemId) || {};
+  let name = f.name, mime = f.type || 'application/octet-stream', thumb = '';
+  const isImg = /^image\/(jpeg|png|webp|heic|heif)/.test(mime) || (/^image\//.test(mime) && item.kind === 'photo');
+  // 大檔（如掃描 PDF）分段上傳，不限大小；圖片會先縮圖所以照舊一次上傳
+  if (!isImg && f.size > CHUNK_UPLOAD) return uploadChunked('file.chunk', f, { sv_id: j.svId, item_id: j.itemId, slot: j.slot }, '', pct => { UPQ.pct = pct; upBar(); });
+  let dataUrl = await readAsDataURL(f);
+  if (isImg) {
+    try {
+      const img = await loadImg(dataUrl);
+      if (item.kind === 'photo' || f.size > 3 * 1024 * 1024) { dataUrl = scaleTo(img, 2400, 0.85); mime = 'image/jpeg'; name = name.replace(/\.\w+$/, '') + '.jpg'; }
+      thumb = scaleTo(img, 240, 0.6);
+    } catch (e) { /* 瀏覽器無法解碼（如 HEIC）就原檔上傳 */ }
+  }
+  const data = dataUrl.slice(dataUrl.indexOf(',') + 1);
+  if (data.length * 0.75 > MAX_UPLOAD) throw new Error(f.name + L(' is larger than 20 MB', ' 超過 20 MB'));
+  const rec = await api('file.upload', { sv_id: j.svId, item_id: j.itemId, slot: j.slot, file: { name, mime, data }, thumb });
+  THUMBS[rec.id] = thumb;
+  return rec;
 }
 async function delFile(id) {
   const f = S.files.find(x => x.id === id);
@@ -3188,10 +3218,10 @@ async function viewFile(id) {
   openBlob(await downloadChunked('file.get', id, f.name));
 }
 /** 分段上傳（每段 CHUNK_UPLOAD）：第一段開 Drive 上傳工作，之後帶 upload_id；回傳最後一段的結果（新紀錄） */
-async function uploadChunked(action, f, extra, msg) {
+async function uploadChunked(action, f, extra, msg, onPct) {
   let up = null;
   for (let off = 0; off < f.size; off += CHUNK_UPLOAD) {
-    showLoading(msg + ` (${Math.floor(off * 100 / f.size)}%)`);
+    if (onPct) onPct(Math.floor(off * 100 / f.size)); else showLoading(msg + ` (${Math.floor(off * 100 / f.size)}%)`);
     const d = await readAsDataURL(f.slice(off, off + CHUNK_UPLOAD));
     up = await api(action, Object.assign({ name: f.name, mime: f.type || 'application/octet-stream', total: f.size, offset: off, upload_id: up && up.upload_id, data: d.slice(d.indexOf(',') + 1) }, extra));
   }
@@ -4358,7 +4388,7 @@ async function dprPrint() {
   setTimeout(() => window.print(), 100);
 }
 
-window.addEventListener('beforeunload', e => { if (DPR.dirty || BG_SAVING || (TOKEN && pendOps().length)) { e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('beforeunload', e => { if (DPR.dirty || BG_SAVING || UPQ.list.length || (TOKEN && pendOps().length)) { e.preventDefault(); e.returnValue = ''; } });
 
 // ==================== 離岸環保統計（只有管理員；資料在 S.env） ====================
 const ENV_LABEL = {
