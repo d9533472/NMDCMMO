@@ -362,6 +362,12 @@ body.has-pend #content{padding-bottom:96px}
 
 /* shift detail */
 .sv-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+/* 批次頁上方（返回、批次標題、MMO 船分頁）往下捲時固定在頂端 */
+.shift-bar{margin:-20px -20px 14px;position:sticky;top:var(--header-h);z-index:900;background:var(--bg,#f4f6f9);padding:12px 20px 10px;border-bottom:1px solid var(--border);box-shadow:0 4px 10px -6px rgba(0,32,56,.18)}
+.shift-bar .section{margin-bottom:10px}
+.shift-bar .sv-tabs{margin-bottom:0}
+#distMap{isolation:isolate}
+@media (max-width:900px){.shift-bar{margin:-14px -14px 12px;padding:10px 14px 8px}}
 .sv-tab{display:flex;align-items:center;gap:8px;padding:8px 14px;border:1px solid var(--border-2);border-radius:var(--radius);background:#fff;cursor:pointer;font-weight:600;color:var(--navy)}
 .sv-tab.active{background:var(--navy);color:#fff;border-color:var(--navy)}
 .next-box{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:14px 16px;background:linear-gradient(90deg,#f2fbf6,#fff);border-bottom:1px solid var(--border)}
@@ -2369,8 +2375,8 @@ function renderShift() {
   setTitle(shiftLabel(s));
   const ed = canEdit(s);
   const closedBar = shiftClosed(s) ? `<div class="alert blue">🔒 ${L('This batch is closed', '此批次已結案')} (${esc(s.closed_by)} · ${fmtT(s.closed_at, true)})${can('shift.manage') ? '' : L(' — read only.', '，僅供檢視。')}</div>` : '';
-  $('content').innerHTML = `
-    <div class="toolbar" style="margin-bottom:12px"><button class="btn btn-sm" onclick="go('shifts')">← ${L('Batches', '批次列表')}</button></div>
+  $('content').innerHTML = `<div class="shift-bar">
+    <div class="toolbar" style="margin-bottom:10px"><button class="btn btn-sm" onclick="go('shifts')">← ${L('Batches', '批次列表')}</button></div>
     ${closedBar}
     <div class="section"><div class="section-header">
       <div><h3 style="font-size:16px">${esc(shiftLabel(s))} ${shiftClosed(s) ? `<span class="tag navy">${L('Closed', '已結案')}</span>` : `<span class="tag green">${L('Open', '進行中')}</span>`}</h3>
@@ -2382,7 +2388,7 @@ function renderShift() {
         ${shiftClosed(s) && can('shift.manage') ? `<button class="btn btn-sm w" onclick="mut('shift.reopen',{id:'${s.id}'},L('Reopened','已重新開啟'))">🔓 ${L('Reopen', '重新開啟')}</button>` : ''}
         ${can('shift.manage') ? `<button class="btn btn-sm btn-danger w" onclick="deleteShift('${s.id}')">🗑</button>` : ''}
       </div></div></div>
-    <div class="sv-tabs">${vs.map(x => `<div class="sv-tab ${x.id === CUR.sv ? 'active' : ''}" onclick="CUR.sv='${x.id}';renderShift()">🚤 ${esc(x.vessel_name)} ${stTag(x.checks.status)}${x.checks.warnings.length ? ' ⚠' : ''}</div>`).join('')}</div>
+    <div class="sv-tabs">${vs.map(x => `<div class="sv-tab ${x.id === CUR.sv ? 'active' : ''}" onclick="CUR.sv='${x.id}';renderShift()">🚤 ${esc(x.vessel_name)} ${stTag(x.checks.status)}${x.checks.warnings.length ? ' ⚠' : ''}</div>`).join('')}</div></div>
     ${distSection(s, ed)}
     ${sv ? svPanel(s, sv, ed) : `<div class="section"><div class="empty">${L('No MMO vessels in this batch', '此批次沒有 MMO 船')}</div></div>`}`;
   drawDistMap(s);
