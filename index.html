@@ -3057,8 +3057,8 @@ function slotPaused(k, sv) {
   return S.pauses.some(p => { const e = p.sv_id === sv.id && p.start && (p.pre_start || p.end); return e && tms(p.start) <= a && tms(e) >= b; });
 }
 function slotLabel(k) {
-  const e = k.slice(11, 13) === '00' ? '12' : '24';
-  return L(k.slice(5, 10) + ' ' + k.slice(11, 13) + ':00–' + e + ':00', Number(k.slice(5, 7)) + '月' + Number(k.slice(8, 10)) + '日 ' + k.slice(11, 13) + '時~' + e + '時');
+  const night = k.slice(11, 13) === '00', e = night ? '12' : '24';   // 00–12 夜班、12–24 日班
+  return L(k.slice(5, 10) + (night ? ' night ' : ' day ') + k.slice(11, 13) + ':00–' + e + ':00', Number(k.slice(5, 7)) + '月' + Number(k.slice(8, 10)) + '日 ' + (night ? '夜班 ' : '日班 ') + k.slice(11, 13) + '時~' + e + '時');
 }
 // 上傳格勾「不需提供」：不算缺件（後端 checks_ 同規則）；文件存 item_id，照片存 item_id|時段
 function toggleNa(svId, key, on) {
@@ -3096,7 +3096,7 @@ function uploadGrid(sv, ed) {
   const trk = S.files.filter(f => f.shift_id === sv.shift_id && f.kind === 'track'), allEnded = svsOf(sv.shift_id).every(x => x.work_end);
   const noSlot = S.files.filter(f => f.sv_id === sv.id && f.kind === 'photo' && !f.slot);   // v1.4 之前上傳、沒有時段的照片
   return (docs.length ? head('📄', L('Paper records (one set per vessel)', '紙本紀錄（每艘 MMO 船一份）')) + grid(docs.map(i => card(i)).join('')) : '') +
-    (photos.length ? head('📷', L('Photos (one set per 12-hour period)', '照片（每 12 小時時段一組）')) +
+    (photos.length ? head('📷', L('Photos (one set per 12-hour period)', '照片（每班一組：夜班 00–12、日班 12–24）')) +
       (slots.length ? slots.map(k => `<div class="slot-box"><div class="slot-h">🕒 ${slotLabel(k)}</div>` + grid(photos.map(i => card(i, k)).join('')) + '</div>').join('')
         : `<div class="small muted" style="margin-bottom:16px">${L('Periods appear once the pre-watch starts.', '預觀測開始後才會出現時段。')}</div>`) +
       (pausedSlots.length ? `<div class="small muted" style="margin:-8px 0 16px">⏸ ${pausedSlots.map(slotLabel).join('、')} ${L('— work paused for the whole period, no photos needed', '整段暫停施工，免傳照片')}</div>` : '') : '') +
@@ -5286,7 +5286,7 @@ function bulkObservers() {
 function adminItems() {
   const list = S.items.slice().sort((a, b) => (a.kind + String(a.sort).padStart(4, '0')).localeCompare(b.kind + String(b.sort).padStart(4, '0')));
   const cond = { always: L('Always', '每批次'), sighting: L('Only if a sighting', '有目擊時'), pause: L('Only if paused', '有暫停施工時'), pam: L('Only if a PAMO is on board', '船上有 PAMO 時') };
-  $('adminBody').innerHTML = `<div class="alert blue">${L('Every MMO vessel in every batch must upload each active required item. Changes apply to all batches (past batches are re-checked).', '每個批次的每艘 MMO 船都要上傳啟用中的必傳項目：文件每船一份，照片每 12 小時時段（00–12、12–24）各一組。修改後所有批次都會重新檢核缺件。')}</div>
+  $('adminBody').innerHTML = `<div class="alert blue">${L('Every MMO vessel in every batch must upload each active required item. Changes apply to all batches (past batches are re-checked).', '每個批次的每艘 MMO 船都要上傳啟用中的必傳項目：文件每船一份，照片每班（夜班 00–12、日班 12–24）各一組。修改後所有批次都會重新檢核缺件。')}</div>
     <div class="section"><div class="section-header"><h3>${L('Upload items', '上傳項目')}</h3><button class="btn btn-green btn-sm" onclick="itemModal()">＋ ${L('Add item', '新增項目')}</button></div>
     <div class="table-wrap"><table class="tbl"><tr><th>${L('Kind', '類型')}</th><th>${L('Name', '名稱')}</th><th>${L('Required', '必傳')}</th><th>${L('When', '條件')}</th><th>${L('Sort', '排序')}</th><th>${L('Status', '狀態')}</th></tr>
       ${list.map(i => `<tr class="click" onclick="itemModal('${i.id}')"><td>${i.kind === 'photo' ? '📷 ' + L('Photo', '照片') : '📄 ' + L('Document', '文件')}</td><td><b>${esc(i.name_zh)}</b><div class="small muted">${esc(i.name_en)}</div></td>
